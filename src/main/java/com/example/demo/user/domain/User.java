@@ -4,6 +4,7 @@ import static com.example.demo.user.exception.UserErrorCode.CREATED_AT_REQUIRED;
 import static com.example.demo.user.exception.UserErrorCode.INVALID_EMAIL;
 import static com.example.demo.user.exception.UserErrorCode.INVALID_KAKAO_ID;
 
+import com.example.demo.global.validation.Emails;
 import com.example.demo.user.exception.UserException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,7 +13,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -22,8 +22,6 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
-
-    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -50,7 +48,7 @@ public class User {
 
     /** email·kakaoId 둘 다 null이면 익명 사용자. */
     public static User create(String email, Long kakaoId, Instant now) {
-        if (email != null && !EMAIL.matcher(email).matches()) {
+        if (email != null && !Emails.isValid(email)) {
             throw new UserException(INVALID_EMAIL);
         }
         if (kakaoId != null && kakaoId <= 0) {
