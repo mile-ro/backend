@@ -83,6 +83,24 @@ class DeliveryTimeCalculatorTest {
         }
 
         @Test
+        void 최소_시간_경계_3km_미만은_30분이고_3km를_넘으면_30분을_넘는다() {
+            DeliveryTimeCalculator calc = calculatorWithPointsAtKm(2.9, 3.1);
+
+            assertThat(calc.travelTime("00001", "10000")).isEqualTo(MIN);                       // 2.9km → 29분 → 30분
+            assertThat(calc.travelTime("00001", "10001"))                                       // 3.1km → 31분
+                    .isBetween(Duration.ofSeconds(1850), Duration.ofSeconds(1870));
+        }
+
+        @Test
+        void 최대_시간_경계_상한_직전은_그대로이고_넘으면_상한이다() {
+            DeliveryTimeCalculator calc = calculatorWithPointsAtKm(331.0, 331.5);
+
+            assertThat(calc.travelTime("00001", "10000"))                                       // 331.0km → 3310분
+                    .isBetween(Duration.ofMinutes(3309), Duration.ofMinutes(3311));
+            assertThat(calc.travelTime("00001", "10001")).isEqualTo(MAX);                       // 331.5km → 3315분 → 상한
+        }
+
+        @Test
         void 출발_코드가_없으면_UNKNOWN_SIGUNGU_CODE() {
             assertSigunguCode(() -> fake.travelTime("99999", "00001"), SigunguErrorCode.UNKNOWN_SIGUNGU_CODE);
         }
@@ -129,6 +147,17 @@ class DeliveryTimeCalculatorTest {
             assertSigunguCode(() -> fake.calculateArrivedAt("99999", "00001", BASE_TIME),
                     SigunguErrorCode.UNKNOWN_SIGUNGU_CODE);
         }
+    }
+
+    private static final double KM_PER_DEGREE = 111.195; // 적도에서 경도 1°
+
+    /** ORIGIN(00001)에서 각각 주어진 km만큼 떨어진 점을 만든다. 코드는 10000, 10001, ... 순서. */
+    private static DeliveryTimeCalculator calculatorWithPointsAtKm(double... kms) {
+        java.util.ArrayList<Sigungu> points = new java.util.ArrayList<>(List.of(ORIGIN));
+        for (int i = 0; i < kms.length; i++) {
+            points.add(new Sigungu("1000" + i, "경계" + i, 0.0, kms[i] / KM_PER_DEGREE));
+        }
+        return new DeliveryTimeCalculator(SigunguCatalog.of(points));
     }
 
     private void assertSigunguCode(Runnable action, ErrorCode expected) {
