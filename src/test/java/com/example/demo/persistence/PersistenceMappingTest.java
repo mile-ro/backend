@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.demo.TestcontainersConfiguration;
 import com.example.demo.archive.domain.Archive;
 import com.example.demo.delivery.domain.Delivery;
 import com.example.demo.delivery.exception.DeliveryErrorCode;
@@ -27,10 +28,17 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
 
-/** 엔티티 매핑이 실제 DB(H2)에서 저장·조회되는지, DB 제약이 걸리는지 확인한다. */
+/**
+ * 엔티티 매핑이 실제 DB(Postgres 컨테이너)에서 저장·조회되는지, DB 제약이 걸리는지 확인한다.
+ * 스키마는 Flyway(db/migration)가 만들고, ddl-auto=validate가 엔티티와 일치하는지 검사한다.
+ */
 @DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(TestcontainersConfiguration.class)
 class PersistenceMappingTest {
 
     private static final Instant CREATED_AT = Instant.parse("2026-12-01T00:00:00Z");
@@ -328,7 +336,7 @@ class PersistenceMappingTest {
             Map<String, String> isNullable = new HashMap<>();
             List<?> rows = em.getEntityManager().createNativeQuery(
                     "select lower(table_name), lower(column_name), is_nullable "
-                            + "from information_schema.columns where table_schema = 'PUBLIC'").getResultList();
+                            + "from information_schema.columns where table_schema = 'public'").getResultList();
             for (Object row : rows) {
                 Object[] c = (Object[]) row;
                 isNullable.put(c[0] + "." + c[1], (String) c[2]);
