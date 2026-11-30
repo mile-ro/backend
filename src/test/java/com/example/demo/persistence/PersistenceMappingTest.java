@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.demo.archive.domain.Archive;
 import com.example.demo.delivery.domain.Delivery;
+import com.example.demo.delivery.exception.DeliveryErrorCode;
+import com.example.demo.delivery.exception.DeliveryException;
 import com.example.demo.emailverification.domain.EmailVerification;
+import com.example.demo.global.exception.BusinessException;
 import com.example.demo.emailverification.domain.VerificationPurpose;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.domain.LetterStatus;
@@ -17,6 +20,9 @@ import com.example.demo.user.domain.User;
 import jakarta.persistence.PersistenceException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -158,6 +164,47 @@ class PersistenceMappingTest {
         }
 
         @Test
+        void 저장된_사용자는_인스턴스가_달라도_ID가_같으면_자기_배송을_막는다() {
+            User sender = savedUser("s@b.com");
+            Letter letter = savedSealed(sender, HASH_A);
+            em.clear(); // 위의 sender는 이제 분리된 상태
+            User sameUser = em.find(User.class, sender.getId()); // 같은 ID, 다른 인스턴스
+
+            assertThat(sameUser).isNotSameAs(sender);
+            assertSelfDelivery(() -> Delivery.create(letter, sameUser, "26110", ARRIVED_AT, SEALED_AT));
+        }
+
+        @Test
+        void 지연_로딩된_프록시_발신자도_ID로_자기_배송을_막는다() {
+            User sender = savedUser("s@b.com");
+            Long letterId = savedSealed(sender, HASH_A).getId();
+            em.clear();
+            Letter loaded = em.find(Letter.class, letterId); // sender는 프록시
+            User sameUser = em.find(User.class, sender.getId());
+
+            assertSelfDelivery(() -> Delivery.create(loaded, sameUser, "26110", ARRIVED_AT, SEALED_AT));
+        }
+
+        @Test
+        void 지연_로딩된_편지라도_다른_사용자에게는_배송을_만들_수_있다() {
+            Long letterId = savedSealed(savedUser("s@b.com"), HASH_A).getId();
+            User recipient = savedUser("r@b.com");
+            em.clear();
+            Letter loaded = em.find(Letter.class, letterId);
+            User loadedRecipient = em.find(User.class, recipient.getId());
+
+            assertThatCode(() -> Delivery.create(loaded, loadedRecipient, "26110", ARRIVED_AT, SEALED_AT))
+                    .doesNotThrowAnyException();
+        }
+
+        private void assertSelfDelivery(Runnable action) {
+            assertThatThrownBy(action::run)
+                    .isInstanceOf(DeliveryException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(DeliveryErrorCode.SELF_DELIVERY_NOT_ALLOWED);
+        }
+
+        @Test
         void 한_편지에_배송은_하나만_저장된다() {
             Letter letter = savedSealed(savedUser("s@b.com"), HASH_A);
             em.persistAndFlush(Delivery.create(letter, savedUser("r1@b.com"), "26110", ARRIVED_AT, SEALED_AT));
@@ -245,6 +292,50 @@ class PersistenceMappingTest {
 
             assertDbRejects(() -> em.persistAndFlush(EmailVerification.create(
                     user, "a@b.com", HASH_A, VerificationPurpose.DRAFT, letter, expiresAt, CREATED_AT)));
+        }
+    }
+
+    /** 생성된 DDL의 NOT NULL 여부가 ERD와 같은지 DB 메타데이터로 직접 확인한다. */
+    @Nested
+    class columns {
+
+        private static final List<String> NOT_NULL = List.of(
+                "users.user_id", "users.created_at",
+                "letters.letter_id", "letters.sender_id", "letters.sender_nickname", "letters.hanmadi",
+                "letters.status", "letters.created_at", "letters.updated_at",
+                "deliveries.delivery_id", "deliveries.letter_id", "deliveries.recipient_user_id",
+                "deliveries.arrived_at", "deliveries.created_at",
+                "archives.archive_id", "archives.user_id", "archives.letter_id", "archives.archived_at",
+                "sessions.session_id", "sessions.user_id", "sessions.token_hash",
+                "sessions.expires_at", "sessions.created_at",
+                "email_verifications.verification_id", "email_verifications.user_id",
+                "email_verifications.email", "email_verifications.token_hash", "email_verifications.purpose",
+                "email_verifications.letter_id", "email_verifications.expires_at", "email_verifications.created_at",
+                "letter_events.event_id", "letter_events.event", "letter_events.user_id",
+                "letter_events.created_at");
+
+        private static final List<String> NULLABLE = List.of(
+                "users.email", "users.kakao_id", "users.verified_at",
+                "letters.letter_data", "letters.departure_sigungu_code", "letters.share_token_hash",
+                "letters.sealed_at", "letters.first_opened_at",
+                "deliveries.arrival_sigungu_code",
+                "sessions.revoked_at",
+                "email_verifications.used_at",
+                "letter_events.letter_id", "letter_events.source", "letter_events.props");
+
+        @Test
+        void NOT_NULL_컬럼과_NULL_허용_컬럼이_ERD_의도대로_생성된다() {
+            Map<String, String> isNullable = new HashMap<>();
+            List<?> rows = em.getEntityManager().createNativeQuery(
+                    "select lower(table_name), lower(column_name), is_nullable "
+                            + "from information_schema.columns where table_schema = 'PUBLIC'").getResultList();
+            for (Object row : rows) {
+                Object[] c = (Object[]) row;
+                isNullable.put(c[0] + "." + c[1], (String) c[2]);
+            }
+
+            assertThat(NOT_NULL).allSatisfy(col -> assertThat(isNullable.get(col)).as(col).isEqualTo("NO"));
+            assertThat(NULLABLE).allSatisfy(col -> assertThat(isNullable.get(col)).as(col).isEqualTo("YES"));
         }
     }
 
