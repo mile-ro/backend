@@ -53,7 +53,8 @@ public class Letter {
     @Column(name = "letter_data")
     private String letterData;
 
-    @Column(name = "departure_sigungu_code", length = 5, columnDefinition = "char(5)")
+    @Column(name = "departure_sigungu_code", length = 5)
+    @JdbcTypeCode(SqlTypes.CHAR)
     private String departureSigunguCode;
 
     @Column(name = "share_token_hash", unique = true)

@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "deliveries")
@@ -43,7 +45,8 @@ public class Delivery {
     @JoinColumn(name = "recipient_user_id", nullable = false)
     private User recipient;
 
-    @Column(name = "arrival_sigungu_code", length = 5, columnDefinition = "char(5)")
+    @Column(name = "arrival_sigungu_code", length = 5)
+    @JdbcTypeCode(SqlTypes.CHAR)
     private String arrivalSigunguCode;
 
     @Column(name = "arrived_at", nullable = false)
