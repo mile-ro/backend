@@ -103,6 +103,26 @@ class PersistenceMappingTest {
                 em.persistAndFlush(User.create(null, null, CREATED_AT));
             }).doesNotThrowAnyException();
         }
+
+        @Test
+        void 이메일_또는_카카오ID_중_하나만_null이어도_저장된다() {
+            Long emailOnlyId = em.persistAndFlush(User.create("a@b.com", null, CREATED_AT)).getId();
+            Long kakaoOnlyId = em.persistAndFlush(User.create(null, 1L, CREATED_AT)).getId();
+            Long anonymousId = em.persistAndFlush(User.create(null, null, CREATED_AT)).getId();
+            em.clear();
+
+            User emailOnly = em.find(User.class, emailOnlyId);
+            assertThat(emailOnly.getEmail()).isEqualTo("a@b.com");
+            assertThat(emailOnly.getKakaoId()).isNull();
+
+            User kakaoOnly = em.find(User.class, kakaoOnlyId);
+            assertThat(kakaoOnly.getEmail()).isNull();
+            assertThat(kakaoOnly.getKakaoId()).isEqualTo(1L);
+
+            User anonymous = em.find(User.class, anonymousId);
+            assertThat(anonymous.getEmail()).isNull();
+            assertThat(anonymous.getKakaoId()).isNull();
+        }
     }
 
     @Nested
