@@ -60,13 +60,3 @@ CREATE TABLE email_verifications (
     used_at         TIMESTAMPTZ,
     created_at      TIMESTAMPTZ  NOT NULL
 );
-
-CREATE TABLE letter_events (
-    event_id   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    event      VARCHAR(20) NOT NULL CHECK (event IN ('OPEN', 'SEAL', 'SHARE')),
-    letter_id  BIGINT REFERENCES letters (letter_id),
-    user_id    BIGINT      NOT NULL REFERENCES users (user_id),
-    source     VARCHAR(255),
-    props      JSONB,
-    created_at TIMESTAMPTZ NOT NULL
-);
