@@ -55,21 +55,33 @@ jobs:
             exit 0
           fi
 
+          created=$(date -d "$(jq -r '.created_at' <<<"${pr}")" +%s)
+          if [ $(( $(date +%s) - created )) -lt 300 ]; then
+            headline="🆕 새 PR이 올라왔어요"
+          else
+            headline="👀 리뷰 요청이 왔어요"
+          fi
+
           map="${USER_MAP:-}"
           [ -z "${map}" ] && map="{}"
 
-          payload=$(jq -n --arg repo "${REPO##*/}" --argjson pr "${pr}" --argjson map "${map}" '
+          payload=$(jq -n --arg headline "${headline}" --arg repo "${REPO}" \
+            --argjson pr "${pr}" --argjson map "${map}" '
             def who($l): if ($map[$l] // "") != "" then "<@\($map[$l])>" else "`@\($l)`" end;
             ($pr.requested_reviewers | map(.login)) as $reviewers
             | (($reviewers | map(who(.))) + ($pr.requested_teams | map("`@\(.name)` 팀"))) as $targets
+            | (($pr.body // "") | gsub("(?s)<!--.*?-->"; "") | gsub("\r"; "") | gsub("\n{3,}"; "\n\n") | ltrimstr("\n") | rtrimstr("\n")) as $body
             | {
-                content: ([
-                  "🔗 [\($repo) #\($pr.number) \($pr.title)](<\($pr.html_url)>)",
-                  "리뷰어 : \($targets | join(" "))",
-                  "작성자 : \(who($pr.user.login))",
-                  "PR 리뷰 부탁드립니다!!"
-                ] | join("\n")),
-                allowed_mentions: { parse: [], users: ($reviewers | map($map[.] // empty) | map(select(. != ""))) }
+                content: "\($headline) — \($targets | join(" "))",
+                allowed_mentions: { parse: [], users: ($reviewers | map($map[.] // empty) | map(select(. != ""))) },
+                embeds: [{
+                  author: { name: "GitHub", url: "https://github.com", icon_url: "https://github.githubassets.com/favicons/favicon.png" },
+                  title: "#\($pr.number) \($pr.title)",
+                  url: $pr.html_url,
+                  description: (if ($body | length) > 300 then ($body[0:300] + "…") elif ($body | length) == 0 then "(본문 없음)" else $body end),
+                  image: { url: "https://opengraph.githubassets.com/\($pr.head.sha)/\($repo)/pull/\($pr.number)" },
+                  footer: { text: "작성자 \($pr.user.login) · \($repo) · \($pr.head.ref) → \($pr.base.ref)", icon_url: $pr.user.avatar_url }
+                }]
               }')
 
           curl -fsS -X POST -H "Content-Type: application/json" \
