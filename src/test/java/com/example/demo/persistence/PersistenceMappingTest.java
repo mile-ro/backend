@@ -14,8 +14,6 @@ import com.example.demo.global.exception.BusinessException;
 import com.example.demo.emailverification.domain.VerificationPurpose;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.domain.LetterStatus;
-import com.example.demo.letterevent.domain.LetterEvent;
-import com.example.demo.letterevent.domain.LetterEventType;
 import com.example.demo.session.domain.Session;
 import com.example.demo.user.domain.User;
 import jakarta.persistence.PersistenceException;
@@ -318,9 +316,7 @@ class PersistenceMappingTest {
                 "sessions.expires_at", "sessions.created_at",
                 "email_verifications.verification_id", "email_verifications.user_id",
                 "email_verifications.email", "email_verifications.token_hash", "email_verifications.purpose",
-                "email_verifications.letter_id", "email_verifications.expires_at", "email_verifications.created_at",
-                "letter_events.event_id", "letter_events.event", "letter_events.user_id",
-                "letter_events.created_at");
+                "email_verifications.letter_id", "email_verifications.expires_at", "email_verifications.created_at");
 
         private static final List<String> NULLABLE = List.of(
                 "users.email", "users.kakao_id", "users.verified_at",
@@ -328,8 +324,7 @@ class PersistenceMappingTest {
                 "letters.sealed_at", "letters.first_opened_at",
                 "deliveries.arrival_sigungu_code",
                 "sessions.revoked_at",
-                "email_verifications.used_at",
-                "letter_events.letter_id", "letter_events.source", "letter_events.props");
+                "email_verifications.used_at");
 
         @Test
         void NOT_NULL_컬럼과_NULL_허용_컬럼이_ERD_의도대로_생성된다() {
@@ -344,25 +339,6 @@ class PersistenceMappingTest {
 
             assertThat(NOT_NULL).allSatisfy(col -> assertThat(isNullable.get(col)).as(col).isEqualTo("NO"));
             assertThat(NULLABLE).allSatisfy(col -> assertThat(isNullable.get(col)).as(col).isEqualTo("YES"));
-        }
-    }
-
-    @Nested
-    class letterEvent {
-
-        @Test
-        void 편지_없는_이벤트도_저장되고_JSON_props가_보존된다() {
-            User user = savedUser("a@b.com");
-            Long id = em.persistAndFlush(LetterEvent.create(
-                    user, null, LetterEventType.SHARE, "kakao", "{\"channel\":\"kakao\"}", CREATED_AT)).getId();
-            em.clear();
-
-            LetterEvent found = em.find(LetterEvent.class, id);
-
-            assertThat(found.getEvent()).isEqualTo(LetterEventType.SHARE);
-            assertThat(found.getLetter()).isNull();
-            assertThat(found.getSource()).isEqualTo("kakao");
-            assertThat(found.getProps()).contains("channel", "kakao");
         }
     }
 }
