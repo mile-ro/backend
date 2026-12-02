@@ -59,13 +59,6 @@ public class SessionService {
                 .orElseThrow(() -> new SessionException(NO_SESSION));
     }
 
-    /** 로그아웃 등으로 세션을 끝낸다. 이미 끝난 세션이면 아무것도 하지 않는다. */
-    @Transactional
-    public void revoke(String rawToken) {
-        Instant now = clock.instant();
-        findActive(rawToken, now).ifPresent(session -> session.revoke(now));
-    }
-
     private IssuedSession issue(User user, Instant now) {
         String rawToken = OpaqueTokens.generate();
         Instant expiresAt = now.plus(SESSION_TTL);

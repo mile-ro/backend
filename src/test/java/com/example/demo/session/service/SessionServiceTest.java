@@ -116,7 +116,7 @@ class SessionServiceTest {
         @Test
         void 강제_종료된_세션이면_NO_SESSION() {
             String token = givenSession(userWithId(42L), NOW.plusSeconds(60));
-            sessionService.revoke(token);
+            sessionRepository.findByTokenHash(OpaqueTokens.hash(token)).orElseThrow().revoke(NOW);
 
             assertInvalid(() -> sessionService.authenticate(token));
         }
@@ -127,32 +127,10 @@ class SessionServiceTest {
             assertInvalid(() -> sessionService.authenticate(null));
             assertInvalid(() -> sessionService.authenticate(" "));
         }
-    }
-
-    @Nested
-    class revoke {
-
-        @Test
-        void 유효한_세션을_종료한다() {
-            String token = givenSession(userWithId(42L), NOW.plusSeconds(60));
-            Session session = sessionRepository.findByTokenHash(OpaqueTokens.hash(token)).orElseThrow();
-
-            sessionService.revoke(token);
-
-            assertThat(session.getRevokedAt()).isEqualTo(NOW);
-        }
-
-        @Test
-        void 이미_종료된_세션을_다시_종료해도_예외가_나지_않는다() {
-            String token = givenSession(userWithId(42L), NOW.plusSeconds(60));
-
-            sessionService.revoke(token);
-            sessionService.revoke(token);
-        }
 
         @Test
         void 빈_토큰이면_DB를_조회하지_않는다() {
-            sessionService.revoke(null);
+            assertInvalid(() -> sessionService.authenticate(null));
 
             verify(sessionRepository, never()).findByTokenHash(any());
         }
