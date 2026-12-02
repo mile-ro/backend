@@ -1,6 +1,6 @@
 package com.example.demo.session.service;
 
-import static com.example.demo.session.exception.SessionErrorCode.INVALID_SESSION;
+import static com.example.demo.session.exception.SessionErrorCode.NO_SESSION;
 
 import com.example.demo.global.token.OpaqueTokens;
 import com.example.demo.session.domain.Session;
@@ -56,7 +56,7 @@ public class SessionService {
     public Long authenticate(String rawToken) {
         return findActive(rawToken, clock.instant())
                 .map(session -> session.getUser().getId())
-                .orElseThrow(() -> new SessionException(INVALID_SESSION));
+                .orElseThrow(() -> new SessionException(NO_SESSION));
     }
 
     /** 로그아웃 등으로 세션을 끝낸다. 이미 끝난 세션이면 아무것도 하지 않는다. */

@@ -107,14 +107,14 @@ class SessionServiceTest {
         }
 
         @Test
-        void 만료_시각_정각이면_INVALID_SESSION() {
+        void 만료_시각_정각이면_NO_SESSION() {
             String token = givenSession(userWithId(42L), NOW, NOW.minusSeconds(120));
 
             assertInvalid(() -> sessionService.authenticate(token));
         }
 
         @Test
-        void 강제_종료된_세션이면_INVALID_SESSION() {
+        void 강제_종료된_세션이면_NO_SESSION() {
             String token = givenSession(userWithId(42L), NOW.plusSeconds(60));
             sessionService.revoke(token);
 
@@ -122,7 +122,7 @@ class SessionServiceTest {
         }
 
         @Test
-        void 없는_토큰이나_빈_토큰이면_INVALID_SESSION() {
+        void 없는_토큰이나_빈_토큰이면_NO_SESSION() {
             assertInvalid(() -> sessionService.authenticate("no-such-token"));
             assertInvalid(() -> sessionService.authenticate(null));
             assertInvalid(() -> sessionService.authenticate(" "));
@@ -180,6 +180,6 @@ class SessionServiceTest {
         assertThatThrownBy(call::run)
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
-                .isEqualTo(SessionErrorCode.INVALID_SESSION);
+                .isEqualTo(SessionErrorCode.NO_SESSION);
     }
 }
