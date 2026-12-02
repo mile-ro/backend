@@ -1,0 +1,88 @@
+package com.example.demo.photo;
+
+import static com.example.demo.photo.exception.PhotoErrorCode.*;
+
+import com.example.demo.photo.exception.PhotoException;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+
+/** 사진 업로드용 presigned PUT 발급과 삭제. 수정은 같은 key로 새 URL을 받아 덮어쓴다. 암호화(SSE-KMS)는 버킷 기본 설정이 맡는다. */
+@Service
+public class PhotoStorage {
+
+    private static final Map<String, String> EXT = Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
+    private static final Pattern KEY = Pattern.compile("^letters/[0-9a-f-]{36}\\.(jpg|png|webp)$");
+
+    private final S3Presigner presigner;
+    private final S3Client s3;
+    private final String bucket;
+    private final Duration ttl;
+    private final long maxBytes;
+
+    public PhotoStorage(S3Presigner presigner, S3Client s3,
+                        @Value("${app.s3.bucket}") String bucket,
+                        @Value("${app.s3.upload-url-ttl-seconds}") long ttlSeconds,
+                        @Value("${app.s3.max-photo-bytes}") long maxBytes) {
+        this.presigner = presigner;
+        this.s3 = s3;
+        this.bucket = bucket;
+        this.ttl = Duration.ofSeconds(ttlSeconds);
+        this.maxBytes = maxBytes;
+    }
+
+    public record UploadUrl(String key, String uploadUrl) {}
+
+    public UploadUrl issueUploadUrl(String contentType, long contentLength) {
+        String ext = EXT.get(contentType);
+        if (ext == null) throw new PhotoException(UNSUPPORTED_CONTENT_TYPE);
+        if (contentLength <= 0) throw new PhotoException(INVALID_CONTENT_LENGTH);
+        if (contentLength > maxBytes) throw new PhotoException(PHOTO_TOO_LARGE);
+
+        String key = "letters/" + UUID.randomUUID() + "." + ext;
+        // Content-Type·Content-Length가 서명에 포함돼, 신고와 다른 업로드는 S3가 403으로 거절한다.
+        String url = presigner.presignPutObject(r -> r
+                .signatureDuration(ttl)
+                .putObjectRequest(PutObjectRequest.builder()
+                        .bucket(bucket).key(key)
+                        .contentType(contentType).contentLength(contentLength).build()))
+                .url().toString();
+        return new UploadUrl(key, url);
+    }
+
+    public record PhotoMeta(String key, String contentType, long size) {}
+
+    /** 업로드 후 객체를 S3에서 직접 확인해, 클라이언트가 보낸 값이 아닌 실제 값을 돌려준다. */
+    public PhotoMeta confirm(String key) {
+        validateKey(key);
+        try {
+            var head = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            String ext = key.substring(key.lastIndexOf('.') + 1);
+            if (!ext.equals(EXT.get(head.contentType())) || head.contentLength() <= 0 || head.contentLength() > maxBytes) {
+                throw new PhotoException(PHOTO_MISMATCH);
+            }
+            return new PhotoMeta(key, head.contentType(), head.contentLength());
+        } catch (NoSuchKeyException e) {
+            throw new PhotoException(PHOTO_NOT_UPLOADED);
+        }
+    }
+
+    public void delete(String key) {
+        validateKey(key);
+        s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+    }
+
+    /** letter content에 연결할 사진 경로가 우리가 발급한 형식인지 확인한다. (#21 초안 저장에서 호출) */
+    public static void validateKey(String key) {
+        if (key == null || !KEY.matcher(key).matches()) throw new PhotoException(INVALID_PHOTO_KEY);
+    }
+}
