@@ -5,7 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.demo.global.exception.BusinessException;
 import com.example.demo.photo.exception.PhotoErrorCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -48,6 +57,47 @@ class PhotoStorageTest {
         for (String bad : new String[] {null, "", "../etc/passwd", "letters/x.png", "other/" + ok.substring(8)}) {
             assertCode(() -> PhotoStorage.validateKey(bad), PhotoErrorCode.INVALID_PHOTO_KEY);
         }
+    }
+
+    private static final String KEY = "letters/123e4567-e89b-12d3-a456-426614174000.png";
+
+    private PhotoStorage withS3(S3Client s3) {
+        return new PhotoStorage(S3Presigner.builder().region(Region.AP_NORTHEAST_2).credentialsProvider(CREDS).build(),
+                s3, "test-bucket", 300, MAX);
+    }
+
+    private static S3Client headReturns(String type, long size) {
+        S3Client s3 = mock(S3Client.class);
+        when(s3.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentType(type).contentLength(size).build());
+        return s3;
+    }
+
+    @Test
+    void confirm은_S3의_실제_값을_돌려준다() {
+        var meta = withS3(headReturns("image/png", 1234)).confirm(KEY);
+
+        assertThat(meta).isEqualTo(new PhotoStorage.PhotoMeta(KEY, "image/png", 1234));
+    }
+
+    @Test
+    void confirm은_없거나_조건이_다른_객체를_거절한다() {
+        S3Client missing = mock(S3Client.class);
+        when(missing.headObject(any(HeadObjectRequest.class))).thenThrow(NoSuchKeyException.builder().build());
+
+        assertCode(() -> withS3(missing).confirm(KEY), PhotoErrorCode.PHOTO_NOT_UPLOADED);
+        assertCode(() -> withS3(headReturns("image/jpeg", 10)).confirm(KEY), PhotoErrorCode.PHOTO_MISMATCH); // 확장자와 타입 불일치
+        assertCode(() -> withS3(headReturns("image/png", MAX + 1)).confirm(KEY), PhotoErrorCode.PHOTO_MISMATCH);
+        assertCode(() -> withS3(headReturns("image/png", 10)).confirm("bad"), PhotoErrorCode.INVALID_PHOTO_KEY);
+    }
+
+    @Test
+    void delete는_형식이_맞는_key만_S3에_요청한다() {
+        S3Client s3 = mock(S3Client.class);
+        withS3(s3).delete(KEY);
+
+        verify(s3).deleteObject(any(DeleteObjectRequest.class));
+        assertCode(() -> withS3(s3).delete("../x"), PhotoErrorCode.INVALID_PHOTO_KEY);
     }
 
     private static void assertCode(Runnable r, PhotoErrorCode code) {
