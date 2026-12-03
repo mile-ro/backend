@@ -101,7 +101,15 @@ class SessionControllerTest {
         MvcTestResult result = mvc.get().uri("/test/session-error").exchange();
 
         assertThat(result).hasStatus(500).bodyJson()
-                .extractingPath("$.code").isEqualTo("ALREADY_REVOKED");
+                .extractingPath("$.code").isEqualTo("INTERNAL_ERROR");
+    }
+
+    @Test
+    void 없는_주소면_404와_NOT_FOUND() {
+        MvcTestResult result = mvc.get().uri("/api/no-such-path").exchange();
+
+        assertThat(result).hasStatus(404).bodyJson()
+                .extractingPath("$.code").isEqualTo("NOT_FOUND");
     }
 
     /** @LoginUser를 쓰는 실제 API가 아직 없어서 테스트 전용으로 만든 컨트롤러. */
