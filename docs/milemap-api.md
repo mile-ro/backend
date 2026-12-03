@@ -1,0 +1,398 @@
+# 마일맵 API 계약서 (크리스마스 MVP)
+
+> 상태: **초안**. 아티팩트 「판단이 필요한 것」의 추천안을 모두 채택했다는 가정으로 작성했다.
+> 근거 표기: **[명세]** 노션 「3. API 명세」(rev 8)와 12/3 명세 대조 점검에 있는 내용, **[결정]** 추천안 채택으로 새로 정해진 내용, **[확인]** 아직 근거가 없어 확인이 필요한 내용.
+> 범위: 크리스마스 마일맵 흐름. 「MVP 이후」와 「제거 예정」 API(`/api/mailboxes`, `/api/regions`, `/api/season`, 이벤트 기록, 보관하기, 새해 편지)는 다루지 않는다.
+
+## 0. 공통
+
+| 항목 | 내용 |
+|---|---|
+| 기준 주소 | `/api` |
+| 인증 | 세션 쿠키(HttpOnly). `POST /api/sessions`로 발급. 세션이 필요한 API에서 쿠키가 없거나 만료되면 `401 NO_SESSION` |
+| 시간 | 모든 시각은 ISO-8601(KST 오프셋 포함). 시각 판단(열기, 닫기)은 서버 시각만 사용 |
+| 에러 본문 | `{ "code": "...", "message": "..." }` (기존 `ErrorResponse`) |
+| 마일맵 ID | `milemapId` = `maps.public_id` (UUID). 내부 숫자 `map_id`는 밖으로 나가지 않는다 **[결정 F1]** |
+| 공유 링크 | `https://milero.kr/c/{milemapId}` (UUID 그대로) **[결정 Q1]** |
+| 관리 링크 | `https://milero.kr/m/{관리토큰}`. 서버에는 해시만 저장, 원문은 만들 때와 새로 받을 때 1회만 응답 |
+| 편지 ID | `letterId` (BIGINT) |
+
+### 시즌 상수 (서버 고정값) **[결정 Q2]**
+
+| 이름 | 값 |
+|---|---|
+| 만들기 가능 기간 | 12월 (그 밖에는 `403 SEASON_CLOSED`) |
+| 열리는 시각 `opens_at` | 12/25 00:00 KST (마일맵을 만들 때 기록) |
+| 시즌 종료 | 다음 해 1/1 00:00 KST (= 12/31 24시) |
+
+### 마일맵 상태 `status` (저장하지 않고 계산) **[결정 Q2]**
+
+위에서부터 먼저 맞는 것을 쓴다.
+
+| 상태 | 조건 |
+|---|---|
+| `CLOSED` | 지금 ≥ 시즌 종료 |
+| `COLLECTING` | 지금 < `opens_at` |
+| `OPENED` | 지금 ≥ `opens_at` 이고, 센 대상 편지가 1통 이상이며 **모두** `first_opened_at`이 있음 |
+| `READY_TO_OPEN` | 그 밖의 경우(편지가 0통이거나 안 연 편지가 남아 있음) |
+
+**센 대상 편지**: `status = SEALED` 이고 `hidden_at IS NULL` 인 편지만. 쓰다 만 초안과 숨긴 편지는 핀, `letterCount`, `OPENED` 판단에서 모두 뺀다. **[명세][결정 Q3]**
+
+
+### 상태별 이동 화면 **[결정]**
+
+| 상태 | 화면 |
+|---|---|
+| `COLLECTING` | C03 내 마일맵(오픈 카운트다운) |
+| `READY_TO_OPEN` | C05 12/25 오픈. 편지가 0통이면 「도착한 편지가 없어요」 변형(디자이너에게 화면 요청 필요) |
+| `OPENED` | C07 다 본 후 |
+| `CLOSED` | C08 시즌 종료 팝업 |
+
+**0통 화면 구분 [결정]**: 새 상태나 새 필드를 만들지 않는다. 프런트는 `status = READY_TO_OPEN` 이고 `letterCount = 0`이면 C05의 「도착한 편지가 없어요」 변형을 보여준다.
+
+### 편지 데이터 저장 구조와 암호화 **[결정: 암호화 필수]**
+
+| 구분 | 저장 칸 | 보호 | 내용 |
+|---|---|---|---|
+| 본문, 본문 사진 | `letters.letter_data` (JSONB) | **앱 단계 암호화** | 암호화 전 값: `{ "content": "...", "photoKey": "letters/12/photo/uuid.jpg", "photoLayout": { "x":0.1, "y":0.2, "scale":1.2 } }` |
+| 봉투(오브제, 스티커, 누끼 키) | `letters.envelope` (JSONB) | 평문 | 도착 전에도 지도에 보여야 해서 암호화하지 않는다 |
+| 닉네임, 출발 지역, 상태 | 각 칸 | 평문 | 지도 핀과 조회에 필요 |
+| 한마디 `hanmadi` | `letters.hanmadi` | 평문 **[결정]** | 1:1 전용. 크리스마스 편지에서는 항상 `null`. 1:1 편지의 암호화 여부는 암호화 이슈에서 일반 편지 처리와 함께 다룬다 |
+
+- **방식**: AWS KMS 봉투 암호화. 편지마다 `GenerateDataKey`로 데이터 키를 받아 AES-256-GCM(새 12바이트 nonce)으로 암호화하고, KMS가 암호화해 준 데이터 키(`edk`)를 같이 저장한다. KMS 키와 EC2 IAM 역할은 common#3(E2)에서 이미 만들어졌다. 명세도 「본문·사진은 저장할 때 암호화(KMS)」로 되어 있다.
+- **DB에 들어가는 모양**(JSONB가 유효한 JSON이어야 해서 이 모양으로 감싼다):
+  ```json
+  { "v": 1, "kid": "<KMS 키 ID 또는 별칭>", "edk": "<base64 암호화된 데이터 키>", "iv": "<base64>", "ct": "<base64>" }
+  ```
+  `ct`는 위 평문 JSON을 암호화한 값(인증 태그 포함). 열 때는 `edk`를 KMS `Decrypt`로 풀어서 쓴다(편지 한 통을 열 때마다 KMS 호출이 한 번 든다).
+- **키**: 마스터 키는 KMS가 관리한다(코드·환경 변수·저장소에 키를 두지 않는다). 서버는 EC2 IAM 역할로 `GenerateDataKey`와 `Decrypt`만 호출한다. KMS 키를 삭제하면 편지를 복구할 수 없으므로 삭제 보호와 키 회전 정책이 필요하다(**[확인]** 인프라 담당).
+- **책임 경계**: 엔티티(`Letter`)는 암호문 문자열만 가진다. 암호화와 복호화는 `LetterDataCipher`(인프라 계층)가 하고, 서비스가 저장 전에 `encrypt`, 열기 응답 전에 `decrypt`를 부른다. 도메인은 암호화를 모른다.
+- **옛 데이터**: 기존 1:1 편지의 `letter_data`는 `v` 필드가 없는 평문이다. 복호화할 때 `v`가 없으면 평문으로 읽고, 쓸 때는 항상 암호화한다.
+- **배포 주의**: 새 버전이 암호화한 1:1 편지를 옛 버전이 읽으면 깨진다(두 버전이 같은 DB를 쓰는 롤링 배포 구간). 구간을 짧게 두거나 옛 버전이 내려간 뒤에 1:1 편지를 열어야 한다. 크리스마스 편지는 옛 버전이 모르는 종류라 영향이 없다.
+- **사진 파일 자체**: S3 서버 측 암호화(SSE-KMS)를 켠다. 파일 읽기 주소는 12/25 0시 이후, 주인에게만 짧게 유효한 주소로 내려간다.
+- 암호화된 본문은 DB에서 검색할 수 없다(검색 기능은 없으니 문제없다).
+
+---
+
+## 1. 세션
+
+### POST `/api/sessions`
+쿠키가 없을 때 익명 사용자와 세션을 만든다. 이미 쓸 수 있는 쿠키가 있으면 그대로 쓴다. **[명세]**
+
+- 요청: 본문 없음
+- 응답: 본문 없음, `Set-Cookie`
+- `201` 새로 만들고 쿠키를 심음
+- `200` 이미 쓸 수 있는 쿠키가 있음
+
+### GET `/api/me`
+```json
+{ "milemapId": "3f2a8c1e-...", "hasMailbox": true, "draftLetterId": 12, "emailVerified": false }
+```
+- `milemapId`: 내가 만든 마일맵이 없으면 `null`
+- `draftLetterId`: 쓰던 초안이 있으면 번호, 없으면 `null`
+- `401 NO_SESSION` 처음 온 사람(에러가 아니라 신호로 쓴다)
+
+---
+
+## 2. 마일맵
+
+### POST `/api/milemaps` 마일맵 만들기
+세션 필요. **[명세]**
+
+요청
+```json
+{ "name": "혜지", "sigunguCode": "11440" }
+```
+- `name`: 1~20자. 닉네임과 마일맵 이름을 하나로 쓴다. 「○○님의 마일맵」은 프런트가 붙인다.
+- `sigunguCode`: 시군구 코드 5자리. 좌표는 받지 않는다.
+
+응답 `201`
+```json
+{
+  "milemapId": "3f2a8c1e-...",
+  "name": "혜지",
+  "shareUrl": "https://milero.kr/c/3f2a8c1e-...",
+  "manageUrl": "https://milero.kr/m/<토큰>",
+  "status": "COLLECTING",
+  "letterCount": 0
+}
+```
+`manageUrl` 원문은 이 응답에서 한 번만 내려간다.
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 400 | (검증 오류) | 이름이 비었거나 20자 초과 |
+| 400 | `INVALID_LOCATION` | 시군구 코드가 없거나 없는 코드 |
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `SEASON_CLOSED` | 12월이 아님 |
+| 409 | `MAILBOX_ALREADY_EXISTS` | 이미 내 마일맵이 있음(사용자당 1개) |
+
+### GET `/api/milemaps/{milemapId}` 마일맵 보기
+**인증 필요 없음.** 주인과 친구가 같은 주소를 쓴다. 쿠키가 있으면 주인 여부를 판단한다. **[명세]**
+
+응답 `200`
+```json
+{
+  "milemapId": "3f2a8c1e-...",
+  "name": "혜지",
+  "status": "COLLECTING",
+  "letterCount": 6,
+  "ownerSigunguCode": "11440",
+  "pins": [
+    {
+      "letterId": 12,
+      "senderNickname": "산타 3",
+      "envelopeDesign": "SOCK",
+      "envelopeImageUrl": "https://s3...",
+      "departureSigunguCode": "26350",
+      "departedAt": "2026-12-03T21:10:00+09:00"
+    }
+  ],
+  "isOwner": true,
+  "shareUrl": "https://milero.kr/c/3f2a8c1e-..."
+}
+```
+- `pins`와 `letterCount`는 **센 대상 편지**만 포함한다.
+- `envelopeImageUrl`: 누끼 이미지가 있을 때만 값이 있고, 없으면 `null`. 짧게 유효한 S3 읽기 주소다. **[명세]**
+- 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`.
+- 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
+- `404` 없는 마일맵.
+- **[확인]** 쿠키가 없을 때 이 API가 401을 내지 않으려면 `@LoginUser`와 별개로 느슨한 로그인 처리가 필요하다(카일 확인 대기).
+
+### POST `/api/milemaps/sessions` 관리 링크로 주인 세션 받기
+요청: 본문 `{ "token": "..." }` **[결정]** (토큰이 서버 접속 기록에 남지 않게 URL이 아니라 본문으로 받는다. 자동 진입과 붙여넣기가 같은 계약)
+
+응답 `200`
+```json
+{ "milemapId": "3f2a8c1e-..." }
+```
++ `Set-Cookie`(그 마일맵 주인의 세션)
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 400 | (검증 오류) | 토큰이 비었음 |
+| 404 | `INVALID_MANAGE_TOKEN` | 없는 토큰, 또는 새로 받아서 무효가 된 옛 토큰 |
+
+기존 주인에게 세션만 새로 발급해야 한다(새 사용자를 만들지 않는다). `SessionService.issue()`를 열어야 한다(backend#8).
+
+### POST `/api/milemaps/{milemapId}/manage-link` 관리 링크 새로 받기
+세션 필요. 요청 본문 없음. **[명세]**
+
+응답 `201`
+```json
+{ "manageUrl": "https://milero.kr/m/<새 토큰>" }
+```
+- 새 해시로 덮어쓴다. 옛 링크는 이 순간부터 무효(404).
+- `401 NO_SESSION`, `403 NOT_MAILBOX_OWNER`(쿠키가 이 마일맵 주인이 아님), `404` 없는 마일맵.
+- 관리 링크 「다시 보기」는 없다(서버에 원문이 없다).
+
+---
+
+## 3. 편지
+
+### POST `/api/letters` 편지 초안 만들기
+세션 필요. C02에 들어가는 순간 한 번 부른다. **[명세]**
+
+요청
+```json
+{ "milemapId": "3f2a8c1e-...", "envelopeDesign": "SOCK", "envelopeDecoration": { }, "content": "본문" }
+```
+`envelopeDesign`, `envelopeDecoration`, `content`는 모두 생략할 수 있다. `milemapId`가 있으면 크리스마스 편지(MAILBOX), 없으면 1:1 편지(DISTANCE)로 서버가 정한다.
+
+응답 `201`
+```json
+{ "letterId": 12, "senderNickname": "산타 3" }
+```
+- 「산타 N」은 서버가 같은 마일맵 안에서 겹치지 않게 정한다. DB가 마지막으로 막고(고유 인덱스 `letters_map_nickname_uq`), 충돌하면 다음 번호로 다시 시도한다(최대 5회 제안). **[결정 F4]**
+- 이미 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 `200`으로 돌려준다(새로 만들면 `201`). **[결정 Q5]**
+- 봉인한 뒤 같은 마일맵에 다시 편지를 쓸 수 있고, 편지 수 제한은 없다. **[결정 Q5]**
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `DISTANCE_LETTER_CLOSED` | 시즌 중에 `milemapId` 없이 만듦 |
+| 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
+| 409 | `MAILBOX_CLOSED` | 12/25 0시가 지나 닫힌 마일맵 |
+
+### GET `/api/letters/{letterId}` 편지 하나 보기
+세션 필요. 쓰던 편지를 다시 불러오거나 봉인 확인 화면(A08)에서 요약을 그린다. **[명세, MVP]** (목록 API는 MVP 이후)
+
+응답 `200` (**[확인]** 정확한 칸은 명세 응답표와 맞출 것)
+```json
+{
+  "letterId": 12,
+  "senderNickname": "산타 3",
+  "envelopeDesign": "SOCK",
+  "envelopeDecoration": { "stickers": [] },
+  "envelopeImageUrl": null,
+  "content": "본문",
+  "photo": { "url": "https://s3...", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } },
+  "departureSigunguCode": "26350",
+  "status": "DRAFT",
+  "sealedAt": null
+}
+```
+- 본문과 사진은 쓴 사람 본인이거나 도착한 뒤 받는 사람에게만 들어 있다. 그 밖에는 `null`이다. 도착 전에는 받는 사람에게 `content`와 `photo`를 절대 주지 않는다.
+- 12/25에 받은 편지를 여는 건 이 API가 아니라 「받은 편지 열기」다(개봉 시각을 기록해야 해서).
+- `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404` 없는 편지.
+
+### POST `/api/letters/{letterId}/nickname` 닉네임 다시 뽑기
+응답 `200` `{ "senderNickname": "산타 7" }` (바로 저장됨). **[명세]**
+
+### PATCH `/api/letters/{letterId}` 편지 임시 저장
+보낸 칸만 바꾼다. 응답은 `204`(본문 없음). **[명세]**
+
+| 칸 | 내용 | 저장 위치 |
+|---|---|---|
+| `content` | 본문, 최대 1,000자 | `letter_data`(암호화) |
+| `envelopeDesign` | 예: `SOCK` | `letters.envelope`(평문) |
+| `envelopeDecoration` | `{ "stickers": [ { "key": "star", "x": 0.4, "y": 0.2, "scale": 1, "rotation": 0 } ] }` (`scale`, `rotation`은 생략 가능) | `letters.envelope`(평문) |
+| `envelopeImageKey` | 누끼 이미지 키. 예: `letters/12/envelope/ab12.png` | `letters.envelope`(평문) **[결정 F6]** |
+| `sigunguCode` | 출발 지역(5자리) | `letters.departure_sigungu_code` |
+| `photoLayout` | `{ "x":0.1, "y":0.2, "scale":1.2 }` | `letter_data`(암호화) **[결정 F7]** |
+
+- `envelopeImageKey`는 `letters/{letterId}/envelope/` 로 시작해야 하고, 다른 편지의 키면 거절한다. **[결정 F6]**
+- `envelope` 저장 모양 **[결정 F6]**
+```json
+{ "design": "SOCK",
+  "decoration": { "stickers": [ { "key": "star", "x": 0.4, "y": 0.2 } ] },
+  "envelopeImageKey": "letters/12/envelope/ab12.png" }
+```
+- 봉인된 편지는 고칠 수 없다(`409 ALREADY_SEALED` **[결정]**).
+
+### 사진 올리기 (3단계)
+**[명세] backend#35 반영**
+
+1. `POST /api/letters/{letterId}/photo/upload-url`
+   ```json
+   { "purpose": "LETTER_PHOTO", "contentType": "image/jpeg", "contentLength": 482113 }
+   ```
+   응답 `200`
+   ```json
+   { "uploadUrl": "https://s3...", "photoKey": "letters/12/photo/uuid.jpg" }
+   ```
+   - `purpose`: `LETTER_PHOTO`(본문 사진) 또는 `ENVELOPE_IMAGE`(누끼). **[결정]** 이 두 값으로 고정하고 backend#35에 통보한다.
+   - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
+   - 주소는 **60초** 유효, 최대 **5MB**.
+2. `PUT {uploadUrl}`: S3에 파일을 직접 올린다(우리 서버를 거치지 않는다).
+3. 본문 사진이면 `PUT /api/letters/{letterId}/photo`
+   ```json
+   { "photoKey": "letters/12/photo/uuid.jpg", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } }
+   ```
+   응답 `204`. 사진 키와 위치·확대는 `letter_data`(암호화)에 저장한다 **[결정 F7]**.
+   누끼면 3단계 대신 위 PATCH의 `envelopeImageKey`로 묶는다.
+
+`DELETE /api/letters/{letterId}/photo` → `204` 사진 빼기.
+
+### POST `/api/letters/{letterId}/seal` 봉인하기
+요청 본문 없음. **[명세]**
+
+응답 `200`
+```json
+{ "shareUrl": null }
+```
+크리스마스 편지는 항상 `null`(1:1 편지만 값이 있다).
+
+필수 값(봉인할 때만 검사) **[결정 F3]**
+
+| 편지 종류 | 필수 |
+|---|---|
+| 크리스마스(MAILBOX) | 본문, 출발 지역 |
+| 1:1(DISTANCE) | 받는 사람, 본문, 한마디, 출발 지역 (**[확인]** 받는 사람 칸은 이번 V2에서 빠지므로 1:1 작업 때 다시 정함) |
+
+한마디는 값이 있으면 40자 이하.
+
+봉인하면 서버가 **한 트랜잭션**으로 한다(둘 중 하나라도 실패하면 모두 되돌린다).
+- `letters`: `status = SEALED`, `sealed_at = 지금`
+- `deliveries` 한 줄 생성 **[결정 F5]**
+  - `recipient_user_id` = 마일맵 주인
+  - `arrival_sigungu_code` = `maps.home_sigungu_code`
+  - `arrived_at` = `maps.opens_at` (12/25 0시)
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 400 | `MISSING_FIELDS` | 필수 값이 비었음 |
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
+| 404 | (없는 편지) | |
+| 409 | `ALREADY_SEALED` | 이미 봉인(두 번 눌렀을 때) |
+| 409 | `MAILBOX_CLOSED` | 쓰는 사이 12/25 0시가 지남 |
+
+### POST `/api/letters/{letterId}/open` 받은 편지 열기
+세션 필요. 주인이 12/25 0시 이후 한 통씩 연다. 요청 본문 없음. **[명세]**
+
+응답 `200`
+```json
+{
+  "senderNickname": "산타 3",
+  "recipientName": "혜지",
+  "envelopeDesign": "SOCK",
+  "envelopeDecoration": { "stickers": [] },
+  "envelopeImageUrl": "https://s3...",
+  "content": "혜지야 메리 크리스마스!",
+  "hanmadi": null,
+  "photo": { "url": "https://s3...", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } },
+  "departureSigunguCode": "26350",
+  "arrivalSigunguCode": "11440",
+  "departedAt": "2026-12-03T21:10:00+09:00",
+  "arrivedAt": "2026-12-25T00:00:00+09:00"
+}
+```
+- `recipientName`은 마일맵 주인 이름(`maps.name`), `arrivalSigunguCode`는 주인 지역.
+- `hanmadi`는 크리스마스 편지에서 항상 `null`.
+- `photo`는 사진이 없으면 `null`. `url`, `envelopeImageUrl`은 짧게 유효한 S3 읽기 주소.
+- 처음 열 때만 `first_opened_at`을 기록한다. 다시 열어도 `200`.
+- 권한과 시간은 `deliveries`(`recipient_user_id`, `arrived_at`)와 서버 시각으로 판단한다.
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 401 | `NO_SESSION` | 세션 없음. 관리 링크로 되찾기 안내 |
+| 403 | `NOT_RECIPIENT` | 그 마일맵 주인이 아님 |
+| 404 | (없는 편지) | |
+| 409 | `NOT_YET_ARRIVED` | 12/25 0시 KST 전 |
+
+시즌 종료(`CLOSED`) 뒤에 열 수 있는지는 명세에 없다. **[결정]** 12/4 확정: 막지 않는다. `CLOSED` 뒤에도 도착한 편지는 열 수 있다(도착 전 열기만 `NOT_YET_ARRIVED`로 거절). 새 편지 쓰기만 `MAILBOX_CLOSED`로 막는다.
+
+---
+
+## 4. 화면 ↔ API 한눈에
+
+| 화면 | 호출 |
+|---|---|
+| A01 랜딩 | `GET /api/me`, `POST /api/sessions` |
+| A02, A07 | (호출 없음. 입력만) |
+| C00 관리 링크 저장 | `POST /api/milemaps` |
+| C03 내 마일맵 | `GET /api/milemaps/{id}` |
+| C03-m·n, C07 | `POST /api/milemaps/{id}/manage-link` |
+| C01 친구 마일맵 | `GET /api/milemaps/{id}`, `POST /api/sessions` |
+| C02 편지 쓰기 | `POST /api/letters`, `POST …/nickname`, `GET /api/letters/{id}`(다시 불러오기), `PATCH …`, 사진 3단계 |
+| A03 오브제 | `PATCH /api/letters/{id}` |
+| A03-b 누끼 | `POST …/photo/upload-url`(`ENVELOPE_IMAGE`), `PATCH`(`envelopeImageKey`) |
+| A08 봉인 확인 | `GET /api/letters/{id}`(요약), `POST /api/letters/{id}/seal` |
+| C05, C08 | `GET /api/milemaps/{id}` (`status`로 화면 선택) |
+| C06 편지 열람 | `POST /api/letters/{id}/open` |
+| C09, C10, C10-b | `GET /api/me`, `POST /api/milemaps/sessions`, `GET /api/milemaps/{id}` |
+
+## 5. 아직 확인이 필요한 것
+
+1. `POST /api/milemaps/sessions`의 요청 형식(본문 `{token}` 제안).
+2. 「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리) — 카일.
+3. 사진 `purpose` 분리와 응답 이름 `photoKey` — backend#35.
+4. `POST /api/letters`가 기존 초안을 돌려줄 때의 응답 코드(`200` 제안).
+5. ~~봉인된 편지 PATCH 에러 코드~~ → 확정(아래).
+6. ~~`CLOSED` 이후 편지 열기~~ → 확정(아래).
+7. 카일·backend#8: 관리 링크 경로 확정과 `SessionService.issue()` 공개.
+8. KMS 키 삭제 보호와 회전 정책, 서버 IAM 권한(`GenerateDataKey`, `Decrypt`) 확인(인프라 담당, common#3 기준).
+9. 편지가 0통일 때의 C05 변형 화면 디자인(디자이너 요청).
+10. 프런트에 전달: 누끼 스티커는 테두리·크기·회전을 이미지에 구워서 올린다.
+
+## 6. 확정된 결정 (참고)
+
+- 봉인된 편지를 PATCH하면 `409 ALREADY_SEALED`. (12/4)
+- 시즌 종료(`CLOSED`) 뒤에도 편지 열기는 허용한다. 새 편지 쓰기만 막는다. 데이터 모델 변경 없음. (12/4)
+
+- OPENED는 C07, READY_TO_OPEN은 C05, 0통이면 C05 변형.
+- 누끼 스티커는 테두리·크기·회전을 이미지에 구워서 올린다. 서버는 완성된 이미지의 키(`envelopeImageKey`)만 저장한다. 일반 스티커 `stickers[]`에는 선택 칸 `scale`(기본 1), `rotation`(기본 0)을 둔다.
+- 사진 올리기: 붙이기 `PUT …/photo`는 `layout`, 임시 저장 `PATCH`는 `photoLayout`(같은 `{x,y,scale}`). `purpose`는 `LETTER_PHOTO`, `ENVELOPE_IMAGE` 두 개로 우리가 먼저 고정한다.
+- 암호화 필수, `hanmadi`는 평문. 암호화는 #34와 별도 이슈로 나눈다(`LetterDataCipher`, 키 설정, 옛 데이터 처리, 테스트).
+- 관리 링크 토큰은 본문 `{token}`, 초안 응답은 기존 초안 `200`, 새 초안 `201`.
