@@ -34,32 +34,33 @@ class PhotoStorageTest {
 
     @Test
     void 발급된_URL은_버킷_키_만료_서명을_포함하고_크기와_타입이_서명된다() {
-        PhotoStorage.UploadUrl r = storage.issueUploadUrl("image/png", 1000);
+        PhotoStorage.UploadUrl r = storage.issueUploadUrl(7, "image/png", 1000);
 
-        assertThat(r.key()).matches("letters/[0-9a-f-]{36}\\.png");
+        assertThat(r.key()).matches("letters/7/[0-9a-f-]{36}\\.png");
         assertThat(r.uploadUrl()).contains("test-bucket", r.key(), "X-Amz-Expires=300", "X-Amz-Signature=");
         assertThat(r.uploadUrl()).containsIgnoringCase("content-length").containsIgnoringCase("content-type");
     }
 
     @Test
     void 허용되지_않는_타입과_잘못된_크기는_거절한다() {
-        assertCode(() -> storage.issueUploadUrl("image/gif", 1000), PhotoErrorCode.UNSUPPORTED_CONTENT_TYPE);
-        assertCode(() -> storage.issueUploadUrl("image/png", 0), PhotoErrorCode.INVALID_CONTENT_LENGTH);
-        assertCode(() -> storage.issueUploadUrl("image/png", MAX + 1), PhotoErrorCode.PHOTO_TOO_LARGE);
-        assertThat(storage.issueUploadUrl("image/png", MAX).key()).isNotBlank(); // 경계값은 허용
+        assertCode(() -> storage.issueUploadUrl(7, "image/gif", 1000), PhotoErrorCode.UNSUPPORTED_CONTENT_TYPE);
+        assertCode(() -> storage.issueUploadUrl(7, "image/png", 0), PhotoErrorCode.INVALID_CONTENT_LENGTH);
+        assertCode(() -> storage.issueUploadUrl(7, "image/png", MAX + 1), PhotoErrorCode.PHOTO_TOO_LARGE);
+        assertThat(storage.issueUploadUrl(7, "image/png", MAX).key()).isNotBlank(); // 경계값은 허용
+        assertCode(() -> storage.issueUploadUrl(0, "image/png", 1000), PhotoErrorCode.INVALID_PHOTO_KEY); // 편지 번호는 양수
     }
 
     @Test
     void 우리가_발급한_형식이_아닌_key는_거절한다() {
-        String ok = storage.issueUploadUrl("image/jpeg", 1).key();
+        String ok = storage.issueUploadUrl(7, "image/jpeg", 1).key();
         PhotoStorage.validateKey(ok);
 
-        for (String bad : new String[] {null, "", "../etc/passwd", "letters/x.png", "other/" + ok.substring(8)}) {
+        for (String bad : new String[] {null, "", "../etc/passwd", "letters/x.png", "letters/7/x.png", "other/" + ok.substring(8), "letters/" + ok.substring(10), "letters/0/" + ok.substring(10), "letters/-1/" + ok.substring(10)}) {
             assertCode(() -> PhotoStorage.validateKey(bad), PhotoErrorCode.INVALID_PHOTO_KEY);
         }
     }
 
-    private static final String KEY = "letters/123e4567-e89b-12d3-a456-426614174000.png";
+    private static final String KEY = "letters/7/123e4567-e89b-12d3-a456-426614174000.png";
 
     private PhotoStorage withS3(S3Client s3) {
         return new PhotoStorage(S3Presigner.builder().region(Region.AP_NORTHEAST_2).credentialsProvider(CREDS).build(),
