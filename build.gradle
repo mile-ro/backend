@@ -41,4 +41,5 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	environment 'S3_BUCKET', 'test-bucket' // 앱은 S3_BUCKET이 없으면 기동 실패. 테스트용 더미 값
 }
