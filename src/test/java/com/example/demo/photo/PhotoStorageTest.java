@@ -61,6 +61,11 @@ class PhotoStorageTest {
     }
 
     @Test
+    void contentType이_null이어도_500이_아니라_UNSUPPORTED_CONTENT_TYPE으로_거절한다() {
+        assertCode(() -> storage.issueUploadUrl(7, "LETTER_PHOTO", null, 1000), PhotoErrorCode.UNSUPPORTED_CONTENT_TYPE);
+    }
+
+    @Test
     void 우리가_발급한_형식이_아닌_key는_거절한다() {
         String ok = storage.issueUploadUrl(7, "LETTER_PHOTO", "image/jpeg", 1).key();
         PhotoStorage.validateKey(ok);
@@ -100,6 +105,11 @@ class PhotoStorageTest {
         assertCode(() -> withS3(headReturns("image/jpeg", 10)).confirm(KEY), PhotoErrorCode.PHOTO_MISMATCH); // 확장자와 타입 불일치
         assertCode(() -> withS3(headReturns("image/png", MAX + 1)).confirm(KEY), PhotoErrorCode.PHOTO_MISMATCH);
         assertCode(() -> withS3(headReturns("image/png", 10)).confirm("bad"), PhotoErrorCode.INVALID_PHOTO_KEY);
+    }
+
+    @Test
+    void confirm은_S3_객체의_contentType이_없으면_PHOTO_MISMATCH로_거절한다() {
+        assertCode(() -> withS3(headReturns(null, 10)).confirm(KEY), PhotoErrorCode.PHOTO_MISMATCH);
     }
 
     @Test

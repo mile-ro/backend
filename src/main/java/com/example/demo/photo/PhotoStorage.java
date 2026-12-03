@@ -45,7 +45,7 @@ public class PhotoStorage {
     public UploadUrl issueUploadUrl(long letterId, String purpose, String contentType, long contentLength) {
         if (letterId <= 0) throw new PhotoException(INVALID_PHOTO_KEY);
         PhotoPurpose p = PhotoPurpose.parse(purpose);
-        String ext = EXT.get(contentType);
+        String ext = extOf(contentType);
         if (ext == null) throw new PhotoException(UNSUPPORTED_CONTENT_TYPE);
         if (contentLength <= 0) throw new PhotoException(INVALID_CONTENT_LENGTH);
         if (contentLength > maxBytes) throw new PhotoException(PHOTO_TOO_LARGE);
@@ -69,7 +69,7 @@ public class PhotoStorage {
         try {
             var head = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
             String ext = key.substring(key.lastIndexOf('.') + 1);
-            if (!ext.equals(EXT.get(head.contentType())) || head.contentLength() <= 0 || head.contentLength() > maxBytes) {
+            if (!ext.equals(extOf(head.contentType())) || head.contentLength() <= 0 || head.contentLength() > maxBytes) {
                 throw new PhotoException(PHOTO_MISMATCH);
             }
             return new PhotoMeta(key, head.contentType(), head.contentLength());
@@ -84,6 +84,11 @@ public class PhotoStorage {
     }
 
     /** letter content에 연결할 사진 경로가 우리가 발급한 형식인지 확인한다. (#21 초안 저장에서 호출) */
+    // Map.of는 get(null)에서 NPE를 던진다. null이면 허용 목록에 없는 것으로 본다.
+    private static String extOf(String contentType) {
+        return contentType == null ? null : EXT.get(contentType);
+    }
+
     public static void validateKey(String key) {
         if (key == null || !KEY.matcher(key).matches()) throw new PhotoException(INVALID_PHOTO_KEY);
     }
