@@ -163,6 +163,38 @@ class LetterTest {
         }
     }
 
+    @Nested
+    class createMailbox {
+
+        private final com.example.demo.milemap.domain.MileMap map = com.example.demo.milemap.domain.MileMap.create(
+                SENDER, com.example.demo.milemap.domain.MileMapKind.PERSONAL, "혜지", "11440", VALID_HASH,
+                Instant.parse("2026-12-24T15:00:00Z"), CREATED_AT);
+
+        @Test
+        void 마일맵_편지는_MAILBOX이고_한마디가_없다() {
+            Letter letter = Letter.createMailbox(SENDER, "산타 1", map, "{\"design\":\"SOCK\"}", CREATED_AT);
+
+            assertThat(letter.getType()).isEqualTo(LetterType.MAILBOX);
+            assertThat(letter.getMileMap()).isSameAs(map);
+            assertThat(letter.getHanmadi()).isNull();
+            assertThat(letter.getEnvelope()).isEqualTo("{\"design\":\"SOCK\"}");
+            assertThat(letter.getStatus()).isEqualTo(LetterStatus.DRAFT);
+            assertThat(letter.getHiddenAt()).isNull();
+        }
+
+        @Test
+        void 거리_편지는_DISTANCE이고_마일맵이_없다() {
+            assertThat(draft().getType()).isEqualTo(LetterType.DISTANCE);
+            assertThat(draft().getMileMap()).isNull();
+        }
+
+        @Test
+        void 마일맵이_null이면_MILEMAP_REQUIRED() {
+            assertCode(() -> Letter.createMailbox(SENDER, "산타 1", null, null, CREATED_AT),
+                    LetterErrorCode.MILEMAP_REQUIRED);
+        }
+    }
+
     private void assertCode(Runnable action, ErrorCode expected) {
         assertThatThrownBy(action::run)
                 .isInstanceOf(LetterException.class)
