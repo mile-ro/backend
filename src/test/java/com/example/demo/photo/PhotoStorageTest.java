@@ -30,41 +30,51 @@ class PhotoStorageTest {
     private final PhotoStorage storage = new PhotoStorage(
             S3Presigner.builder().region(Region.AP_NORTHEAST_2).credentialsProvider(CREDS).build(),
             S3Client.builder().region(Region.AP_NORTHEAST_2).credentialsProvider(CREDS).build(),
-            "test-bucket", 300, MAX);
+            "test-bucket", 60, MAX);
 
     @Test
     void 발급된_URL은_버킷_키_만료_서명을_포함하고_크기와_타입이_서명된다() {
-        PhotoStorage.UploadUrl r = storage.issueUploadUrl(7, "image/png", 1000);
+        PhotoStorage.UploadUrl r = storage.issueUploadUrl(7, "LETTER_PHOTO", "image/png", 1000);
 
-        assertThat(r.key()).matches("letters/7/[0-9a-f-]{36}\\.png");
-        assertThat(r.uploadUrl()).contains("test-bucket", r.key(), "X-Amz-Expires=300", "X-Amz-Signature=");
+        assertThat(r.key()).matches("letters/7/photo/[0-9a-f-]{36}\\.png");
+        assertThat(r.uploadUrl()).contains("test-bucket", r.key(), "X-Amz-Expires=60", "X-Amz-Signature=");
         assertThat(r.uploadUrl()).containsIgnoringCase("content-length").containsIgnoringCase("content-type");
     }
 
     @Test
     void 허용되지_않는_타입과_잘못된_크기는_거절한다() {
-        assertCode(() -> storage.issueUploadUrl(7, "image/gif", 1000), PhotoErrorCode.UNSUPPORTED_CONTENT_TYPE);
-        assertCode(() -> storage.issueUploadUrl(7, "image/png", 0), PhotoErrorCode.INVALID_CONTENT_LENGTH);
-        assertCode(() -> storage.issueUploadUrl(7, "image/png", MAX + 1), PhotoErrorCode.PHOTO_TOO_LARGE);
-        assertThat(storage.issueUploadUrl(7, "image/png", MAX).key()).isNotBlank(); // 경계값은 허용
-        assertCode(() -> storage.issueUploadUrl(0, "image/png", 1000), PhotoErrorCode.INVALID_PHOTO_KEY); // 편지 번호는 양수
+        assertCode(() -> storage.issueUploadUrl(7, "LETTER_PHOTO", "image/gif", 1000), PhotoErrorCode.UNSUPPORTED_CONTENT_TYPE);
+        assertCode(() -> storage.issueUploadUrl(7, "LETTER_PHOTO", "image/png", 0), PhotoErrorCode.INVALID_CONTENT_LENGTH);
+        assertCode(() -> storage.issueUploadUrl(7, "LETTER_PHOTO", "image/png", MAX + 1), PhotoErrorCode.PHOTO_TOO_LARGE);
+        assertThat(storage.issueUploadUrl(7, "LETTER_PHOTO", "image/png", MAX).key()).isNotBlank(); // 경계값은 허용
+        assertCode(() -> storage.issueUploadUrl(0, "LETTER_PHOTO", "image/png", 1000), PhotoErrorCode.INVALID_PHOTO_KEY); // 편지 번호는 양수
+    }
+
+    @Test
+    void 용도에_따라_key의_폴더가_나뉘고_없는_용도는_거절한다() {
+        assertThat(storage.issueUploadUrl(7, "ENVELOPE_IMAGE", "image/png", 1).key()).matches("letters/7/envelope/[0-9a-f-]{36}\\.png");
+        PhotoStorage.validateKey(storage.issueUploadUrl(7, "ENVELOPE_IMAGE", "image/png", 1).key());
+
+        for (String bad : new String[] {null, "", "BAD", "letter_photo"}) {
+            assertCode(() -> storage.issueUploadUrl(7, bad, "image/png", 1), PhotoErrorCode.INVALID_PURPOSE);
+        }
     }
 
     @Test
     void 우리가_발급한_형식이_아닌_key는_거절한다() {
-        String ok = storage.issueUploadUrl(7, "image/jpeg", 1).key();
+        String ok = storage.issueUploadUrl(7, "LETTER_PHOTO", "image/jpeg", 1).key();
         PhotoStorage.validateKey(ok);
 
-        for (String bad : new String[] {null, "", "../etc/passwd", "letters/x.png", "letters/7/x.png", "other/" + ok.substring(8), "letters/" + ok.substring(10), "letters/0/" + ok.substring(10), "letters/-1/" + ok.substring(10)}) {
+        for (String bad : new String[] {null, "", "../etc/passwd", "letters/x.png", "letters/7/x.png", "letters/7/photo/x.png", "other/" + ok.substring(8), "letters/" + ok.substring(10), "letters/0/" + ok.substring(10), "letters/-1/" + ok.substring(10), "letters/7/" + ok.substring(16), "letters/7/other/" + ok.substring(16)}) {
             assertCode(() -> PhotoStorage.validateKey(bad), PhotoErrorCode.INVALID_PHOTO_KEY);
         }
     }
 
-    private static final String KEY = "letters/7/123e4567-e89b-12d3-a456-426614174000.png";
+    private static final String KEY = "letters/7/photo/123e4567-e89b-12d3-a456-426614174000.png";
 
     private PhotoStorage withS3(S3Client s3) {
         return new PhotoStorage(S3Presigner.builder().region(Region.AP_NORTHEAST_2).credentialsProvider(CREDS).build(),
-                s3, "test-bucket", 300, MAX);
+                s3, "test-bucket", 60, MAX);
     }
 
     private static S3Client headReturns(String type, long size) {

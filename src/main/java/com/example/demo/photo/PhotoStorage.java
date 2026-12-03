@@ -21,7 +21,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 public class PhotoStorage {
 
     private static final Map<String, String> EXT = Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
-    private static final Pattern KEY = Pattern.compile("^letters/[1-9][0-9]*/[0-9a-f-]{36}\\.(jpg|png|webp)$");
+    private static final Pattern KEY = Pattern.compile("^letters/[1-9][0-9]*/(photo|envelope)/[0-9a-f-]{36}\\.(jpg|png|webp)$");
 
     private final S3Presigner presigner;
     private final S3Client s3;
@@ -42,14 +42,15 @@ public class PhotoStorage {
 
     public record UploadUrl(String key, String uploadUrl) {}
 
-    public UploadUrl issueUploadUrl(long letterId, String contentType, long contentLength) {
+    public UploadUrl issueUploadUrl(long letterId, String purpose, String contentType, long contentLength) {
         if (letterId <= 0) throw new PhotoException(INVALID_PHOTO_KEY);
+        PhotoPurpose p = PhotoPurpose.parse(purpose);
         String ext = EXT.get(contentType);
         if (ext == null) throw new PhotoException(UNSUPPORTED_CONTENT_TYPE);
         if (contentLength <= 0) throw new PhotoException(INVALID_CONTENT_LENGTH);
         if (contentLength > maxBytes) throw new PhotoException(PHOTO_TOO_LARGE);
 
-        String key = "letters/" + letterId + "/" + UUID.randomUUID() + "." + ext;
+        String key = "letters/" + letterId + "/" + p.dir() + "/" + UUID.randomUUID() + "." + ext;
         // Content-Type·Content-Length가 서명에 포함돼, 신고와 다른 업로드는 S3가 403으로 거절한다.
         String url = presigner.presignPutObject(r -> r
                 .signatureDuration(ttl)
