@@ -6,6 +6,7 @@ import com.example.demo.TestcontainersConfiguration;
 import com.example.demo.global.token.OpaqueTokens;
 import com.example.demo.session.controller.SessionCookies;
 import com.example.demo.session.repository.SessionRepository;
+import com.example.demo.session.service.SessionService;
 import com.example.demo.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -31,6 +33,12 @@ class SessionFlowTest {
 
     @Autowired
     private SessionRepository sessionRepository;
+
+    @Autowired
+    private SessionService sessionService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @AfterEach
     void tearDown() {
@@ -69,5 +77,46 @@ class SessionFlowTest {
 
         assertThat(result).hasStatus(201);
         assertThat(userRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void 받은_쿠키는_users에_저장된_사용자를_가리킨다() {
+        Cookie cookie = startAndGetCookie();
+
+        Long savedId = jdbc.queryForObject("SELECT user_id FROM users", Long.class);
+        assertThat(savedId).isNotNull();
+        assertThat(sessionService.authenticate(cookie.getValue())).isEqualTo(savedId);
+    }
+
+    @Test
+    void 만료된_쿠키면_새_사용자와_새_쿠키를_준다() {
+        Cookie old = startAndGetCookie();
+        jdbc.update("UPDATE sessions SET expires_at = now() - interval '1 second'");
+
+        assertStartsAsNewUser(old);
+    }
+
+    @Test
+    void 강제_종료된_쿠키면_새_사용자와_새_쿠키를_준다() {
+        Cookie old = startAndGetCookie();
+        jdbc.update("UPDATE sessions SET revoked_at = now()");
+
+        assertStartsAsNewUser(old);
+    }
+
+    private Cookie startAndGetCookie() {
+        return mvc.post().uri("/api/sessions").exchange().getResponse().getCookie(SessionCookies.NAME);
+    }
+
+    private void assertStartsAsNewUser(Cookie old) {
+        Long oldId = jdbc.queryForObject("SELECT user_id FROM users", Long.class);
+
+        MvcTestResult result = mvc.post().uri("/api/sessions").cookie(old).exchange();
+
+        assertThat(result).hasStatus(201);
+        Cookie fresh = result.getResponse().getCookie(SessionCookies.NAME);
+        assertThat(fresh).isNotNull();
+        assertThat(sessionService.authenticate(fresh.getValue())).isNotEqualTo(oldId);
+        assertThat(userRepository.count()).isEqualTo(2);
     }
 }
