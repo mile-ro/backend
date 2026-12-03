@@ -1,0 +1,19 @@
+package com.example.demo.photo.exception;
+
+import com.example.demo.global.exception.ErrorCode;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+@Getter
+@RequiredArgsConstructor
+public enum PhotoErrorCode implements ErrorCode {
+    UNSUPPORTED_CONTENT_TYPE("jpeg, png, webp 사진만 올릴 수 있습니다."),
+    INVALID_CONTENT_LENGTH("사진 크기가 올바르지 않습니다."),
+    PHOTO_TOO_LARGE("사진 크기가 허용 한도를 넘었습니다."),
+    INVALID_PURPOSE("사진 용도가 올바르지 않습니다."),
+    INVALID_PHOTO_KEY("사진 경로 형식이 올바르지 않습니다."),
+    PHOTO_NOT_UPLOADED("업로드된 사진을 찾을 수 없습니다."),
+    PHOTO_MISMATCH("업로드된 사진이 허용 조건과 다릅니다.");
+
+    private final String message;
+}
