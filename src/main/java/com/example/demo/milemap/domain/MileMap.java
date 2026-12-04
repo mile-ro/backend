@@ -96,4 +96,12 @@ public class MileMap {
         if (now == null) throw new MileMapException(CREATED_AT_REQUIRED);
         return new MileMap(owner, kind, name, homeSigunguCode, manageTokenHash, opensAt, now);
     }
+
+    /** 관리 링크를 새로 받을 때. 해시를 덮어써서 옛 링크는 바로 못 쓰게 된다. */
+    public void changeManageTokenHash(String manageTokenHash) {
+        if (manageTokenHash == null || !SHA256_HEX.matcher(manageTokenHash).matches()) {
+            throw new MileMapException(INVALID_MANAGE_TOKEN_HASH);
+        }
+        this.manageTokenHash = manageTokenHash;
+    }
 }
