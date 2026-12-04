@@ -214,6 +214,7 @@
 |---|---|---|
 | 401 | `NO_SESSION` | 세션 없음 |
 | 403 | `DISTANCE_LETTER_CLOSED` | 시즌 중에 `milemapId` 없이 만듦 |
+| 403 | `MAILBOX_OWNER_CANNOT_WRITE` | 주인이 자기 마일맵에 편지를 만듦(프런트는 주인을 C03으로 보내지만 서버에서도 막음. 닫힘 409보다 먼저 판정. 쿠키를 잃은 주인은 새 사용자라 구분할 수 없음) |
 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
 | 409 | `MAILBOX_CLOSED` | 12/25 0시가 지나 닫힌 마일맵 |
 

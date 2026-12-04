@@ -208,6 +208,30 @@ class LetterServiceDbTest {
     }
 
     @Test
+    void 주인이_자기_마일맵에_쓰면_MAILBOX_OWNER_CANNOT_WRITE이고_초안이_남지_않는다() {
+        assertCode(() -> service.createDraft(owner, mapId, null, null, "본문"), LetterErrorCode.MAILBOX_OWNER_CANNOT_WRITE);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isZero();
+    }
+
+    @Test
+    void 주인도_다른_사람의_마일맵에는_쓸_수_있다() {
+        MileMap others = mileMaps.save(MileMap.create(users.getReferenceById(friend), MileMapKind.PLACE, "친구맵", "11440",
+                "e".repeat(64), OPENS_AT, NOW));
+
+        LetterService.Draft d = service.createDraft(owner, others.getPublicId().toString(), null, null, null);
+
+        assertThat(d.created()).isTrue();
+    }
+
+    @Test
+    void 주인이_닫힌_마일맵에_쓰면_닫힘보다_주인_규칙이_먼저다() {
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.createDraft(owner, mapId, null, null, null), LetterErrorCode.MAILBOX_OWNER_CANNOT_WRITE);
+    }
+
+    @Test
     void 열리는_시각이_되면_MAILBOX_CLOSED() {
         when(clock.instant()).thenReturn(OPENS_AT);
 

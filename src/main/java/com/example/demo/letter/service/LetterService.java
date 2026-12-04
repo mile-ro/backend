@@ -59,6 +59,8 @@ public class LetterService {
 
     private Draft createOnce(Long userId, String milemapPublicId, String design, JsonNode decoration, String content) {
         MileMap map = mileMaps.findByPublicId(parseUuid(milemapPublicId)).orElseThrow(() -> new LetterException(MAILBOX_NOT_FOUND));
+        // 주인은 자기 마일맵에 편지를 쓰지 않는다(프런트는 주인을 C03으로 보내지만 서버에서도 막는다). 닫힘(409)보다 먼저 본다.
+        if (map.getOwner().getId().equals(userId)) throw new LetterException(MAILBOX_OWNER_CANNOT_WRITE);
         Instant now = clock.instant();
         if (!now.isBefore(map.getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
 

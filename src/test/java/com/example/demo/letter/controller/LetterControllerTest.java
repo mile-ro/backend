@@ -48,7 +48,7 @@ class LetterControllerTest {
     }
 
     @Test
-    void 새_초안은_201과_번호_닉네임을_준다() {
+    void 새_초안은_201과_닉네임을_준다() {
         given(letterService.createDraft(42L, MAP, "SOCK", null, "본문"))
                 .willReturn(new LetterService.Draft(12L, "커비", true));
 
@@ -83,6 +83,15 @@ class LetterControllerTest {
 
         assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(404);
         assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(409);
+    }
+
+    @Test
+    void 주인이_자기_마일맵에_쓰면_403() {
+        given(letterService.createDraft(any(), any(), any(), any(), any()))
+                .willThrow(new LetterException(LetterErrorCode.MAILBOX_OWNER_CANNOT_WRITE));
+
+        assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(403).bodyJson()
+                .extractingPath("$.code").isEqualTo("MAILBOX_OWNER_CANNOT_WRITE");
     }
 
     @Test
