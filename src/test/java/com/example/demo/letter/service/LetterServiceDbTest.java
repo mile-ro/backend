@@ -2,7 +2,11 @@ package com.example.demo.letter.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,6 +16,7 @@ import com.example.demo.global.exception.BusinessException;
 import com.example.demo.global.exception.ErrorCode;
 import com.example.demo.letter.exception.LetterErrorCode;
 import com.example.demo.letter.infra.LetterDataCipher;
+import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.domain.MileMapKind;
 import com.example.demo.milemap.repository.MileMapRepository;
@@ -31,7 +36,9 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -64,6 +71,7 @@ class LetterServiceDbTest {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
+    @MockitoSpyBean LetterRepository letters;
 
     private Long owner;
     private Long friend;
@@ -182,6 +190,38 @@ class LetterServiceDbTest {
 
         assertCode(() -> service.createDraft(friend, mapId, null, null, null), LetterErrorCode.MAILBOX_CLOSED);
         assertThat(List.of(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class))).containsExactly(0);
+    }
+
+    @Test
+    void 산타_번호가_겹치면_다음_번호로_다시_시도해_성공한다() {
+        service.createDraft(friend, mapId, null, null, null); // 산타 1
+        clearInvocations(letters);
+        // 첫 시도에서 "쓰인 번호가 없다"고 잘못 세어 산타 1을 또 잡게 만든다 → 고유 인덱스 충돌. 다시 셀 땐 1
+        doReturn(0, 1).when(letters).maxSantaNumber(anyLong());
+
+        LetterService.Draft second = service.createDraft(owner, mapId, null, null, null);
+
+        assertThat(second.senderNickname()).isEqualTo("산타 2");
+        verify(letters, times(2)).maxSantaNumber(anyLong());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void 닉네임_충돌이_5번_이어지면_NICKNAME_ALLOCATION_FAILED() {
+        service.createDraft(friend, mapId, null, null, null);
+        clearInvocations(letters);
+        doReturn(0).when(letters).maxSantaNumber(anyLong()); // 계속 0이라고 답해 매번 산타 1과 충돌
+
+        assertCode(() -> service.createDraft(owner, mapId, null, null, null),
+                LetterErrorCode.NICKNAME_ALLOCATION_FAILED);
+        verify(letters, times(5)).maxSantaNumber(anyLong());
+    }
+
+    @Test
+    void 닉네임_충돌이_아닌_제약_위반은_재시도하지_않고_그대로_던진다() {
+        assertThatThrownBy(() -> service.createDraft(999_999L, mapId, null, null, null)) // 없는 사용자: FK 위반
+                .isInstanceOf(DataIntegrityViolationException.class);
+        verify(letters, times(1)).maxSantaNumber(anyLong());
     }
 
     private void assertCode(Runnable action, ErrorCode expected) {

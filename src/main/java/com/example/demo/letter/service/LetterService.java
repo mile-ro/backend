@@ -30,6 +30,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class LetterService {
 
     private static final int MAX_ATTEMPTS = 5;
+    private static final String NICKNAME_UNIQUE_INDEX = "letters_map_nickname_uq";
 
     private final LetterRepository letters;
     private final MileMapRepository mileMaps;
@@ -112,9 +113,21 @@ public class LetterService {
             try {
                 return attempt.get();
             } catch (DataIntegrityViolationException e) {
-                // 같은 시각에 같은 번호를 잡은 사람이 있다. 다시 세어서 다음 번호로 시도
+                // 같은 시각에 같은 번호를 잡은 사람이 있다. 다시 세어서 다음 번호로 시도.
+                // 다른 제약 위반(FK, 체크 제약 등)은 재시도로 풀리지 않으니 원인이 보이게 그대로 던진다.
+                if (!isNicknameConflict(e)) throw e;
             }
         }
         throw new LetterException(NICKNAME_ALLOCATION_FAILED);
+    }
+
+    private static boolean isNicknameConflict(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException c
+                    && NICKNAME_UNIQUE_INDEX.equals(c.getConstraintName())) {
+                return true;
+            }
+        }
+        return false;
     }
 }
