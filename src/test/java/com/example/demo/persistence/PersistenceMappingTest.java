@@ -327,8 +327,7 @@ class PersistenceMappingTest {
 
         private static final List<String> NOT_NULL = List.of(
                 "users.user_id", "users.created_at",
-                "letters.letter_id", "letters.sender_id", "letters.sender_nickname", "letters.hanmadi",
-                "letters.status", "letters.created_at", "letters.updated_at",
+                "letters.letter_id", "letters.sender_id", "letters.sender_nickname", "letters.status", "letters.created_at", "letters.updated_at",
                 "deliveries.delivery_id", "deliveries.letter_id", "deliveries.recipient_user_id",
                 "deliveries.arrived_at", "deliveries.created_at",
                 "archives.archive_id", "archives.user_id", "archives.letter_id", "archives.archived_at",
@@ -340,6 +339,7 @@ class PersistenceMappingTest {
 
         private static final List<String> NULLABLE = List.of(
                 "users.email", "users.kakao_id", "users.verified_at",
+                "letters.hanmadi", "letters.envelope", "letters.map_id", "letters.hidden_at",
                 "letters.letter_data", "letters.departure_sigungu_code", "letters.share_token_hash",
                 "letters.sealed_at", "letters.first_opened_at",
                 "deliveries.arrival_sigungu_code",

@@ -17,7 +17,8 @@ public enum LetterErrorCode implements ErrorCode {
     ALREADY_SEALED("이미 봉인된 편지입니다."),
     SHARE_TOKEN_HASH_REQUIRED("공유 토큰 해시는 필수입니다."),
     INVALID_SHARE_TOKEN_HASH("공유 토큰 해시는 64자리 hex여야 합니다."),
-    SEALED_AT_REQUIRED("봉인 시각은 필수입니다.");
+    SEALED_AT_REQUIRED("봉인 시각은 필수입니다."),
+    MILEMAP_REQUIRED("마일맵은 필수입니다.");
 
     private final String message;
 }

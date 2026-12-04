@@ -3,6 +3,7 @@ package com.example.demo.letter.domain;
 import static com.example.demo.letter.exception.LetterErrorCode.*;
 
 import com.example.demo.letter.exception.LetterException;
+import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -46,7 +47,8 @@ public class Letter {
     @Column(name = "sender_nickname", nullable = false, length = NICKNAME_MAX)
     private String senderNickname;
 
-    @Column(nullable = false, length = HANMADI_MAX)
+    /** 거리 편지만 쓴다. 크리스마스(MAILBOX) 편지는 항상 null. */
+    @Column(length = HANMADI_MAX)
     private String hanmadi;
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -69,6 +71,23 @@ public class Letter {
 
     @Column(name = "first_opened_at")
     private Instant firstOpenedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private LetterType type = LetterType.DISTANCE;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "map_id")
+    private MileMap mileMap;
+
+    /** 봉투 모양(평문 JSON): {design, decoration, envelopeImageKey}. 지도 핀에 쓰인다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column
+    private String envelope;
+
+    /** 주인이 숨긴 시각. 값이 있으면 지도와 편지 수에서 빠진다. */
+    @Column(name = "hidden_at")
+    private Instant hiddenAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -100,6 +119,21 @@ public class Letter {
         }
         if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
         return new Letter(sender, senderNickname, hanmadi, letterData, departureSigunguCode, now);
+    }
+
+    /** 크리스마스 마일맵에 남기는 편지의 초안. 한마디는 없다. */
+    public static Letter createMailbox(User sender, String senderNickname, MileMap mileMap,
+                                       String envelope, Instant now) {
+        if (sender == null) throw new LetterException(SENDER_REQUIRED);
+        if (senderNickname == null || senderNickname.isBlank()) throw new LetterException(NICKNAME_REQUIRED);
+        if (senderNickname.length() > NICKNAME_MAX) throw new LetterException(NICKNAME_TOO_LONG);
+        if (mileMap == null) throw new LetterException(MILEMAP_REQUIRED);
+        if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
+        Letter letter = new Letter(sender, senderNickname, null, null, null, now);
+        letter.type = LetterType.MAILBOX;
+        letter.mileMap = mileMap;
+        letter.envelope = envelope;
+        return letter;
     }
 
     public void seal(String shareTokenHash, Instant now) {
