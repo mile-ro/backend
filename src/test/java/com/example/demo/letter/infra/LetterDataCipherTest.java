@@ -25,10 +25,11 @@ class LetterDataCipherTest {
     private static final String KEY_ARN = "arn:aws:kms:ap-northeast-2:111122223333:key/test-key-id";
     private final JsonMapper json = JsonMapper.builder().build();
     private LetterDataCipher cipher;
+    private KmsClient kms;
 
     @BeforeEach
     void setUp() {
-        KmsClient kms = mock(KmsClient.class);
+        kms = mock(KmsClient.class);
         when(kms.generateDataKey(any(GenerateDataKeyRequest.class))).thenAnswer(inv -> {
             byte[] key = new byte[32];
             new SecureRandom().nextBytes(key);
@@ -63,6 +64,20 @@ class LetterDataCipherTest {
         assertThat(node.propertyNames()).containsExactlyInAnyOrder("v", "kid", "edk", "iv", "ct");
         assertThat(Base64.getDecoder().decode(node.get("iv").asString())).hasSize(12);
         assertThat(stored).doesNotContain("혜지야").doesNotContain("content");
+    }
+
+    @Test
+    void 데이터_키는_AES_256으로_요청하고_태그는_16바이트다() {
+        String plain = "{\"content\":\"abc\"}";
+
+        String stored = cipher.encrypt(plain);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(GenerateDataKeyRequest.class);
+        org.mockito.Mockito.verify(kms).generateDataKey(captor.capture());
+        assertThat(captor.getValue().keySpecAsString()).isEqualTo("AES_256");
+        assertThat(captor.getValue().keyId()).isEqualTo(KEY_ID);
+        byte[] ct = Base64.getDecoder().decode(json.readTree(stored).get("ct").asString());
+        assertThat(ct).hasSize(plain.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 16); // GCM 태그 128비트
     }
 
     @Test

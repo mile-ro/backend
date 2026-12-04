@@ -39,6 +39,12 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void 상태를_따로_정하지_않은_업무_에러_코드는_400이다() {
+        assertThat(com.example.demo.user.exception.UserErrorCode.INVALID_EMAIL.status())
+                .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void 예상_못_한_에러는_500이고_원인을_응답에_넣지_않는다() {
         MvcTestResult result = mvc.get().uri("/test/unexpected").exchange();
 

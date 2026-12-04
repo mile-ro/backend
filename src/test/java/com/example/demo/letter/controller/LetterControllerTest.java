@@ -91,6 +91,24 @@ class LetterControllerTest {
     }
 
     @Test
+    void 봉투_디자인이_30자를_넘으면_400() {
+        given(letterService.createDraft(any(), any(), any(), any(), any()))
+                .willReturn(new LetterService.Draft(12L, "커비", false));
+
+        assertThat(post("/api/letters", "{\"envelopeDesign\":\"" + "a".repeat(31) + "\"}")).hasStatus(400);
+        assertThat(post("/api/letters", "{\"envelopeDesign\":\"" + "a".repeat(30) + "\"}")).hasStatus(200);
+    }
+
+    @Test
+    void 봉인된_편지는_409_없는_편지는_404() {
+        given(letterService.rerollNickname(42L, 12L)).willThrow(new LetterException(LetterErrorCode.ALREADY_SEALED));
+        given(letterService.rerollNickname(42L, 13L)).willThrow(new LetterException(LetterErrorCode.LETTER_NOT_FOUND));
+
+        assertThat(post("/api/letters/12/nickname", null)).hasStatus(409);
+        assertThat(post("/api/letters/13/nickname", null)).hasStatus(404);
+    }
+
+    @Test
     void 닉네임_다시_뽑기는_200과_새_닉네임() {
         given(letterService.rerollNickname(42L, 12L)).willReturn("아크");
 

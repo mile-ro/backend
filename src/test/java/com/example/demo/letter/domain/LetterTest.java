@@ -183,6 +183,14 @@ class LetterTest {
         }
 
         @Test
+        void 닉네임은_20자까지_허용하고_21자는_거절한다() {
+            assertThat(Letter.createMailbox(SENDER, "가".repeat(20), map, null, null, CREATED_AT).getSenderNickname())
+                    .hasSize(20);
+            assertCode(() -> Letter.createMailbox(SENDER, "가".repeat(21), map, null, null, CREATED_AT),
+                    LetterErrorCode.NICKNAME_TOO_LONG);
+        }
+
+        @Test
         void 거리_편지는_DISTANCE이고_마일맵이_없다() {
             assertThat(draft().getType()).isEqualTo(LetterType.DISTANCE);
             assertThat(draft().getMileMap()).isNull();
@@ -222,6 +230,15 @@ class LetterTest {
             letter.seal(VALID_HASH, SEALED_AT);
 
             assertCode(() -> letter.changeNickname("산타 7", SEALED_AT), LetterErrorCode.ALREADY_SEALED);
+        }
+
+        @Test
+        void 닉네임은_20자까지_바꿀_수_있다() {
+            Letter letter = mailbox();
+
+            letter.changeNickname("가".repeat(20), SEALED_AT);
+
+            assertThat(letter.getSenderNickname()).hasSize(20);
         }
 
         @Test
