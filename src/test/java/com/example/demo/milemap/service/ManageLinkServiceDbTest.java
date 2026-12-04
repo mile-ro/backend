@@ -173,6 +173,18 @@ class ManageLinkServiceDbTest {
         }
 
         @Test
+        void 지금_세션_토큰이_비었으면_NO_SESSION이고_토큰도_세션도_그대로다() {
+            IssuedSession phone = sessionService.issueFor(owner);
+
+            for (String blank : new String[] {null, "", " "}) {
+                assertCode(() -> manageLinkService.reissue(map.getPublicId(), owner.getId(), blank), NO_SESSION);
+            }
+
+            assertThat(manageTokenHashInDb()).isEqualTo(OpaqueTokens.hash(MANAGE_TOKEN));
+            assertThat(sessionService.authenticate(phone.rawToken())).isEqualTo(owner.getId());
+        }
+
+        @Test
         void 주인이_아니면_NOT_MAILBOX_OWNER이고_토큰도_세션도_그대로다() {
             IssuedSession ownerSession = sessionService.issueFor(owner);
             IssuedSession friend = sessionService.start(null).issued();

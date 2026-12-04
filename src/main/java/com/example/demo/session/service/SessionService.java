@@ -74,6 +74,10 @@ public class SessionService {
      */
     @Transactional
     public int revokeOthers(Long userId, String keepRawToken) {
+        // 남길 세션을 모르면 끊을 대상도 정할 수 없다. 해시 단계의 IllegalArgumentException(500) 대신 401로 끝낸다.
+        if (keepRawToken == null || keepRawToken.isBlank()) {
+            throw new SessionException(NO_SESSION);
+        }
         Instant now = clock.instant();
         String keepHash = OpaqueTokens.hash(keepRawToken);
         List<Session> others = sessionRepository.findByUser_IdAndRevokedAtIsNull(userId).stream()
