@@ -1,0 +1,46 @@
+package com.example.demo.letter.controller;
+
+import com.example.demo.global.auth.LoginUser;
+import com.example.demo.letter.service.LetterService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.JsonNode;
+
+@RestController
+@RequestMapping("/api/letters")
+@RequiredArgsConstructor
+public class LetterController {
+
+    private final LetterService letterService;
+
+    public record CreateRequest(String milemapId, @Size(max = 30) String envelopeDesign,
+                                JsonNode envelopeDecoration, @Size(max = 1000) String content) {}
+
+    public record DraftResponse(Long letterId, String senderNickname) {}
+
+    public record NicknameResponse(String senderNickname) {}
+
+    /** 편지 초안 만들기. 201 = 새로 만듦, 200 = 쓰던 초안을 돌려줌. */
+    @PostMapping
+    public ResponseEntity<DraftResponse> create(@LoginUser Long userId,
+                                                @Valid @RequestBody(required = false) CreateRequest req) {
+        CreateRequest r = req != null ? req : new CreateRequest(null, null, null, null);
+        LetterService.Draft draft = letterService.createDraft(
+                userId, r.milemapId(), r.envelopeDesign(), r.envelopeDecoration(), r.content());
+        return ResponseEntity.status(draft.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(new DraftResponse(draft.letterId(), draft.senderNickname()));
+    }
+
+    @PostMapping("/{letterId}/nickname")
+    public NicknameResponse rerollNickname(@LoginUser Long userId, @PathVariable Long letterId) {
+        return new NicknameResponse(letterService.rerollNickname(userId, letterId));
+    }
+}

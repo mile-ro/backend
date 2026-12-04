@@ -14,7 +14,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 /**
  * 컨트롤러에서 나는 에러를 모두 {code, message}로 바꾼다.
- * BusinessException의 상태 코드 기본값은 400. 도메인별로 다른 상태가 필요하면 더 구체적인 핸들러를 추가한다.
+ * BusinessException의 상태 코드는 ErrorCode.status()를 따른다(기본 400).
  */
 @Slf4j
 @RestControllerAdvice
@@ -31,7 +31,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        return ResponseEntity.badRequest().body(ErrorResponse.of(e.getErrorCode()));
+        return ResponseEntity.status(e.getErrorCode().status()).body(ErrorResponse.of(e.getErrorCode()));
     }
 
     /** 예상 못 한 에러. 원인은 로그에만 남기고 응답에는 넣지 않는다 (SQL 같은 내부 정보가 새지 않게). */

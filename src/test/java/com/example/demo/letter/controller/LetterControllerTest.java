@@ -1,0 +1,115 @@
+package com.example.demo.letter.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.BDDMockito.given;
+
+import com.example.demo.global.auth.LoginUserArgumentResolver;
+import com.example.demo.global.config.WebConfig;
+import com.example.demo.global.exception.GlobalExceptionHandler;
+import com.example.demo.letter.exception.LetterErrorCode;
+import com.example.demo.letter.exception.LetterException;
+import com.example.demo.letter.service.LetterService;
+import com.example.demo.session.controller.SessionCookies;
+import com.example.demo.session.exception.SessionErrorCode;
+import com.example.demo.session.exception.SessionException;
+import com.example.demo.session.service.SessionService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/** 웹 계층만 띄워서 세션 검사, 상태 코드 매핑, 응답 모양을 확인한다. */
+@WebMvcTest(LetterController.class)
+@Import({SessionCookies.class, LoginUserArgumentResolver.class, WebConfig.class, GlobalExceptionHandler.class})
+class LetterControllerTest {
+
+    private static final String MAP = "3f2a8c1e-0000-4000-8000-000000000001";
+
+    @Autowired MockMvcTester mvc;
+    @MockitoBean SessionService sessionService;
+    @MockitoBean LetterService letterService;
+
+    @BeforeEach
+    void loggedIn() {
+        given(sessionService.authenticate("good")).willReturn(42L);
+    }
+
+    private MvcTestResult post(String uri, String body) {
+        var req = mvc.post().uri(uri).cookie(new Cookie(SessionCookies.NAME, "good"));
+        return (body == null ? req : req.contentType(MediaType.APPLICATION_JSON).content(body)).exchange();
+    }
+
+    @Test
+    void 새_초안은_201과_번호_닉네임을_준다() {
+        given(letterService.createDraft(42L, MAP, "SOCK", null, "본문"))
+                .willReturn(new LetterService.Draft(12L, "산타 3", true));
+
+        MvcTestResult result = post("/api/letters",
+                "{\"milemapId\":\"" + MAP + "\",\"envelopeDesign\":\"SOCK\",\"content\":\"본문\"}");
+
+        assertThat(result).hasStatus(201).bodyJson().isLenientlyEqualTo("{\"letterId\":12,\"senderNickname\":\"산타 3\"}");
+    }
+
+    @Test
+    void 쓰던_초안을_돌려줄_땐_200() {
+        given(letterService.createDraft(42L, MAP, null, null, null))
+                .willReturn(new LetterService.Draft(12L, "산타 3", false));
+
+        assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(200);
+    }
+
+    @Test
+    void 본문_없이_불러도_서비스까지_간다() {
+        given(letterService.createDraft(42L, null, null, null, null))
+                .willThrow(new LetterException(LetterErrorCode.DISTANCE_LETTER_CLOSED));
+
+        assertThat(post("/api/letters", null)).hasStatus(403).bodyJson()
+                .extractingPath("$.code").isEqualTo("DISTANCE_LETTER_CLOSED");
+    }
+
+    @Test
+    void 업무_에러는_코드별_상태로_내려간다() {
+        given(letterService.createDraft(any(), any(), any(), any(), any()))
+                .willThrow(new LetterException(LetterErrorCode.MAILBOX_NOT_FOUND))
+                .willThrow(new LetterException(LetterErrorCode.MAILBOX_CLOSED));
+
+        assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(404);
+        assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(409);
+    }
+
+    @Test
+    void 본문이_1000자를_넘으면_400() {
+        assertThat(post("/api/letters", "{\"content\":\"" + "가".repeat(1001) + "\"}")).hasStatus(400);
+    }
+
+    @Test
+    void 닉네임_다시_뽑기는_200과_새_닉네임() {
+        given(letterService.rerollNickname(42L, 12L)).willReturn("산타 7");
+
+        assertThat(post("/api/letters/12/nickname", null)).hasStatus(200).bodyJson()
+                .isLenientlyEqualTo("{\"senderNickname\":\"산타 7\"}");
+    }
+
+    @Test
+    void 남의_편지_닉네임은_403() {
+        given(letterService.rerollNickname(42L, 12L)).willThrow(new LetterException(LetterErrorCode.NOT_LETTER_OWNER));
+
+        assertThat(post("/api/letters/12/nickname", null)).hasStatus(403);
+    }
+
+    @Test
+    void 두_API_모두_세션이_없으면_401() {
+        given(sessionService.authenticate(isNull())).willThrow(new SessionException(SessionErrorCode.NO_SESSION));
+
+        assertThat(mvc.post().uri("/api/letters").exchange()).hasStatus(401);
+        assertThat(mvc.post().uri("/api/letters/12/nickname").exchange()).hasStatus(401);
+    }
+}

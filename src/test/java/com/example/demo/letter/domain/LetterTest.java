@@ -172,7 +172,7 @@ class LetterTest {
 
         @Test
         void 마일맵_편지는_MAILBOX이고_한마디가_없다() {
-            Letter letter = Letter.createMailbox(SENDER, "산타 1", map, "{\"design\":\"SOCK\"}", CREATED_AT);
+            Letter letter = Letter.createMailbox(SENDER, "산타 1", map, "{\"design\":\"SOCK\"}", null, CREATED_AT);
 
             assertThat(letter.getType()).isEqualTo(LetterType.MAILBOX);
             assertThat(letter.getMileMap()).isSameAs(map);
@@ -190,8 +190,44 @@ class LetterTest {
 
         @Test
         void 마일맵이_null이면_MILEMAP_REQUIRED() {
-            assertCode(() -> Letter.createMailbox(SENDER, "산타 1", null, null, CREATED_AT),
+            assertCode(() -> Letter.createMailbox(SENDER, "산타 1", null, null, null, CREATED_AT),
                     LetterErrorCode.MILEMAP_REQUIRED);
+        }
+    }
+
+    @Nested
+    class changeNickname {
+
+        private final com.example.demo.milemap.domain.MileMap map = com.example.demo.milemap.domain.MileMap.create(
+                SENDER, com.example.demo.milemap.domain.MileMapKind.PERSONAL, "혜지", "11440", VALID_HASH,
+                Instant.parse("2026-12-24T15:00:00Z"), CREATED_AT);
+
+        private Letter mailbox() {
+            return Letter.createMailbox(SENDER, "산타 1", map, null, null, CREATED_AT);
+        }
+
+        @Test
+        void 초안이면_닉네임과_수정_시각이_바뀐다() {
+            Letter letter = mailbox();
+
+            letter.changeNickname("산타 7", SEALED_AT);
+
+            assertThat(letter.getSenderNickname()).isEqualTo("산타 7");
+            assertThat(letter.getUpdatedAt()).isEqualTo(SEALED_AT);
+        }
+
+        @Test
+        void 봉인된_뒤에는_ALREADY_SEALED() {
+            Letter letter = mailbox();
+            letter.seal(VALID_HASH, SEALED_AT);
+
+            assertCode(() -> letter.changeNickname("산타 7", SEALED_AT), LetterErrorCode.ALREADY_SEALED);
+        }
+
+        @Test
+        void 빈_닉네임과_21자_닉네임은_거절한다() {
+            assertCode(() -> mailbox().changeNickname(" ", SEALED_AT), LetterErrorCode.NICKNAME_REQUIRED);
+            assertCode(() -> mailbox().changeNickname("가".repeat(21), SEALED_AT), LetterErrorCode.NICKNAME_TOO_LONG);
         }
     }
 
