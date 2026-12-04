@@ -7,5 +7,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MileMapRepository extends JpaRepository<MileMap, Long> {
 
+    /** 관리 토큰 원문은 저장하지 않으므로 해시로만 찾는다. */
+    Optional<MileMap> findByManageTokenHash(String manageTokenHash);
+
+    /** API의 milemapId(UUID)로 찾는다. 내부 번호(map_id)는 밖으로 내보내지 않는다. */
     Optional<MileMap> findByPublicId(UUID publicId);
 }

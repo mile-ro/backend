@@ -60,6 +60,19 @@ class MileMapTest {
         assertCode(() -> MileMap.create(OWNER, MileMapKind.PERSONAL, "a", "11440", "short", OPENS_AT, NOW), MileMapErrorCode.INVALID_MANAGE_TOKEN_HASH);
     }
 
+    @Test
+    void 관리_토큰_해시를_바꿀_수_있고_형식이_틀리면_거절() {
+        MileMap m = map();
+        String next = "b".repeat(64);
+
+        m.changeManageTokenHash(next);
+
+        assertThat(m.getManageTokenHash()).isEqualTo(next);
+        assertCode(() -> m.changeManageTokenHash("short"), MileMapErrorCode.INVALID_MANAGE_TOKEN_HASH);
+        assertCode(() -> m.changeManageTokenHash(null), MileMapErrorCode.INVALID_MANAGE_TOKEN_HASH);
+        assertThat(m.getManageTokenHash()).isEqualTo(next);
+    }
+
     private void assertCode(Runnable action, ErrorCode expected) {
         assertThatThrownBy(action::run)
                 .isInstanceOf(MileMapException.class)
