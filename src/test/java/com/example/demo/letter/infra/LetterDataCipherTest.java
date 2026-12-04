@@ -22,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 class LetterDataCipherTest {
 
     private static final String KEY_ID = "alias/test-key";
+    private static final String KEY_ARN = "arn:aws:kms:ap-northeast-2:111122223333:key/test-key-id";
     private final JsonMapper json = JsonMapper.builder().build();
     private LetterDataCipher cipher;
 
@@ -34,6 +35,7 @@ class LetterDataCipherTest {
             return GenerateDataKeyResponse.builder()
                     .plaintext(SdkBytes.fromByteArray(key))
                     .ciphertextBlob(SdkBytes.fromByteArray(reversed(key)))
+                    .keyId(KEY_ARN)
                     .build();
         });
         when(kms.decrypt(any(DecryptRequest.class))).thenAnswer(inv -> {
@@ -57,7 +59,7 @@ class LetterDataCipherTest {
 
         var node = json.readTree(stored);
         assertThat(node.get("v").asInt()).isEqualTo(1);
-        assertThat(node.get("kid").asString()).isEqualTo(KEY_ID);
+        assertThat(node.get("kid").asString()).isEqualTo(KEY_ARN); // 설정한 alias가 아니라 KMS가 알려 준 실제 키
         assertThat(node.propertyNames()).containsExactlyInAnyOrder("v", "kid", "edk", "iv", "ct");
         assertThat(Base64.getDecoder().decode(node.get("iv").asString())).hasSize(12);
         assertThat(stored).doesNotContain("혜지야").doesNotContain("content");
@@ -90,6 +92,41 @@ class LetterDataCipherTest {
         node.put("ct", Base64.getEncoder().encodeToString(ct));
 
         assertThatThrownBy(() -> cipher.decrypt(node.toString())).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void 지원하지_않는_v나_숫자가_아닌_v는_거절한다() {
+        assertThatThrownBy(() -> cipher.decrypt("{\"v\":2,\"kid\":\"k\",\"edk\":\"AA==\",\"iv\":\"AA==\",\"ct\":\"AA==\"}"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("버전");
+        assertThatThrownBy(() -> cipher.decrypt("{\"v\":\"1\",\"kid\":\"k\",\"edk\":\"AA==\",\"iv\":\"AA==\",\"ct\":\"AA==\"}"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("버전");
+    }
+
+    @Test
+    void 필수_필드가_빠졌거나_비었으면_무슨_필드인지_알려_주며_거절한다() {
+        for (String field : new String[] {"kid", "edk", "iv", "ct"}) {
+            var node = (tools.jackson.databind.node.ObjectNode) json.readTree(cipher.encrypt("{\"content\":\"글\"}"));
+            node.remove(field);
+            assertThatThrownBy(() -> cipher.decrypt(node.toString()))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining(field);
+        }
+        var blank = (tools.jackson.databind.node.ObjectNode) json.readTree(cipher.encrypt("{\"content\":\"글\"}"));
+        blank.put("ct", " ");
+        assertThatThrownBy(() -> cipher.decrypt(blank.toString()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("ct");
+    }
+
+    @Test
+    void base64가_아니거나_iv_길이가_다르면_거절한다() {
+        var bad64 = (tools.jackson.databind.node.ObjectNode) json.readTree(cipher.encrypt("{\"content\":\"글\"}"));
+        bad64.put("edk", "!!!not-base64!!!");
+        assertThatThrownBy(() -> cipher.decrypt(bad64.toString()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("base64");
+
+        var shortIv = (tools.jackson.databind.node.ObjectNode) json.readTree(cipher.encrypt("{\"content\":\"글\"}"));
+        shortIv.put("iv", Base64.getEncoder().encodeToString(new byte[8]));
+        assertThatThrownBy(() -> cipher.decrypt(shortIv.toString()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("iv");
     }
 
     @Test

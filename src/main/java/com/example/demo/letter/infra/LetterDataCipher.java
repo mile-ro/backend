@@ -49,7 +49,7 @@ public class LetterDataCipher {
         Base64.Encoder b64 = Base64.getEncoder();
         return json.createObjectNode()
                 .put("v", VERSION)
-                .put("kid", keyId)
+                .put("kid", dataKey.keyId()) // alias가 아니라 실제로 쓰인 키(ARN)를 남긴다
                 .put("edk", b64.encodeToString(dataKey.ciphertextBlob().asByteArray()))
                 .put("iv", b64.encodeToString(iv))
                 .put("ct", b64.encodeToString(ct))
@@ -59,18 +59,34 @@ public class LetterDataCipher {
     public String decrypt(String stored) {
         JsonNode node = json.readTree(stored);
         if (!node.has("v")) return stored; // 암호화 도입 전 평문
-        if (node.get("v").asInt() != VERSION) {
+        if (!node.get("v").isInt() || node.get("v").asInt() != VERSION) {
             throw new IllegalStateException("지원하지 않는 letter_data 버전: " + node.get("v"));
         }
+        for (String field : new String[] {"kid", "edk", "iv", "ct"}) {
+            if (!node.hasNonNull(field) || !node.get(field).isString() || node.get(field).asString().isBlank()) {
+                throw new IllegalStateException("letter_data 형식이 올바르지 않습니다: " + field + " 없음");
+            }
+        }
         Base64.Decoder b64 = Base64.getDecoder();
+        byte[] edk;
+        byte[] iv;
+        byte[] ct;
+        try {
+            edk = b64.decode(node.get("edk").asString());
+            iv = b64.decode(node.get("iv").asString());
+            ct = b64.decode(node.get("ct").asString());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("letter_data 형식이 올바르지 않습니다: base64가 아님", e);
+        }
+        if (iv.length != IV_BYTES) {
+            throw new IllegalStateException("letter_data 형식이 올바르지 않습니다: iv는 " + IV_BYTES + "바이트여야 함");
+        }
         byte[] key = kms.decrypt(DecryptRequest.builder()
                         .keyId(node.get("kid").asString())
-                        .ciphertextBlob(SdkBytes.fromByteArray(b64.decode(node.get("edk").asString())))
+                        .ciphertextBlob(SdkBytes.fromByteArray(edk))
                         .build())
                 .plaintext().asByteArray();
-        byte[] plain = aes(Cipher.DECRYPT_MODE, key, b64.decode(node.get("iv").asString()),
-                b64.decode(node.get("ct").asString()));
-        return new String(plain, StandardCharsets.UTF_8);
+        return new String(aes(Cipher.DECRYPT_MODE, key, iv, ct), StandardCharsets.UTF_8);
     }
 
     private static byte[] aes(int mode, byte[] key, byte[] iv, byte[] input) {
