@@ -20,7 +20,12 @@ import com.example.demo.user.domain.User;
 import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +43,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 실제 Postgres에서 초안 생성·재사용·닉네임 풀 뽑기·닉네임 다시 뽑기와 에러 규칙을 확인한다.
@@ -65,6 +71,8 @@ class LetterServiceDbTest {
     @Autowired UserRepository users;
     @Autowired MileMapRepository mileMaps;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.example.demo.letter.repository.LetterRepository letters;
+    @Autowired JsonMapper json;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
 
@@ -104,6 +112,25 @@ class LetterServiceDbTest {
         String envelope = jdbc.queryForObject(
                 "SELECT envelope::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
         assertThat(envelope).contains("SOCK");
+    }
+
+    @Test
+    void 꾸미기_정보도_봉투에_저장된다() {
+        LetterService.Draft draft = service.createDraft(friend, mapId, "SOCK",
+                json.readTree("{\"sticker\":\"별똥별\"}"), null);
+
+        String envelope = jdbc.queryForObject(
+                "SELECT envelope::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
+        assertThat(envelope).contains("SOCK").contains("decoration").contains("별똥별");
+    }
+
+    @Test
+    void 마일맵이_없는_1대1_편지의_닉네임은_바꿀_수_없다() {
+        User sender = users.findById(friend).orElseThrow();
+        Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(
+                sender, "혜지", "한마디", null, null, NOW)).getId();
+
+        assertCode(() -> service.rerollNickname(friend, distanceLetter), LetterErrorCode.LETTER_NOT_FOUND);
     }
 
     @Test
@@ -198,6 +225,81 @@ class LetterServiceDbTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(26);
         assertThat(jdbc.queryForList("SELECT DISTINCT sender_nickname FROM letters", String.class))
                 .hasSize(25).allMatch(NicknamePool.NAMES::contains);
+    }
+
+    @Test
+    void 풀을_다_쓴_마일맵에서도_다시_뽑으면_지금과_다른_이름이다() {
+        Long mineId = null;
+        for (int i = 0; i < 25; i++) {
+            Long sender = i == 0 ? friend : users.save(User.create(null, null, NOW)).getId();
+            LetterService.Draft d = service.createDraft(sender, mapId, null, null, null);
+            if (i == 0) mineId = d.letterId();
+        }
+
+        String before = jdbc.queryForObject("SELECT sender_nickname FROM letters WHERE letter_id = ?", String.class, mineId);
+        for (int i = 0; i < 40; i++) {
+            String after = service.rerollNickname(friend, mineId);
+            assertThat(after).isIn(NicknamePool.NAMES).isNotEqualTo(before);
+            before = after;
+        }
+    }
+
+    @Test
+    void 같은_사용자가_동시에_여러_번_불러도_초안은_하나만_생긴다() throws Exception {
+        int threads = 10;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<LetterService.Draft>> results = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return service.createDraft(friend, mapId, null, null, null);
+            }));
+        }
+        start.countDown();
+        List<LetterService.Draft> drafts = new ArrayList<>();
+        for (Future<LetterService.Draft> f : results) drafts.add(f.get());
+        pool.shutdown();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(1);
+        assertThat(drafts.stream().map(LetterService.Draft::letterId).distinct()).hasSize(1);
+        assertThat(drafts.stream().filter(LetterService.Draft::created)).hasSize(1);
+    }
+
+    @Test
+    void 봉인한_뒤에는_같은_마일맵에_새_초안을_쓸_수_있다() {
+        LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
+
+        LetterService.Draft second = service.createDraft(friend, mapId, null, null, null);
+
+        assertThat(second.created()).isTrue();
+        assertThat(second.letterId()).isNotEqualTo(first.letterId());
+    }
+
+    @Test
+    void 봉투_꾸미기는_객체이고_16KB_이하일_때만_받는다() {
+        JsonMapper m = JsonMapper.builder().build();
+        JsonNode array = m.readTree("[1,2]");
+        JsonNode string = m.readTree("\"x\"");
+        JsonNode number = m.readTree("5");
+        JsonNode tooBig = m.readTree("{\"stickers\":\"" + "a".repeat(17_000) + "\"}");
+        for (JsonNode bad : List.of(array, string, number, tooBig)) {
+            assertCode(() -> service.createDraft(friend, mapId, null, bad, null), LetterErrorCode.INVALID_ENVELOPE_DECORATION);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isZero();
+
+        JsonNode ok = m.readTree("{\"stickers\":[{\"key\":\"star\",\"x\":0.4,\"y\":0.2}]}");
+        assertThat(service.createDraft(friend, mapId, "SOCK", ok, null).created()).isTrue();
+    }
+
+    @Test
+    void 봉투_꾸미기가_JSON_null이면_없는_것으로_본다() {
+        JsonNode nullNode = JsonMapper.builder().build().readTree("null");
+
+        LetterService.Draft d = service.createDraft(friend, mapId, null, nullNode, null);
+
+        assertThat(jdbc.queryForObject("SELECT envelope IS NULL FROM letters WHERE letter_id = ?", Boolean.class, d.letterId())).isTrue();
     }
 
     private void assertCode(Runnable action, ErrorCode expected) {

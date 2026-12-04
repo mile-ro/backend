@@ -98,12 +98,54 @@ class MileMapPersistenceTest {
     }
 
     @Test
+    void 같은_사람이_같은_마일맵에_초안을_둘_만들_수_없다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        User sender = user();
+        em.persistAndFlush(Letter.createMailbox(sender, "커비", map, null, null, NOW));
+
+        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(sender, "소니", map, null, null, NOW)));
+    }
+
+    @Test
+    void 봉인한_뒤에는_같은_사람이_같은_마일맵에_다시_초안을_쓸_수_있다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        User sender = user();
+        Letter first = em.persistAndFlush(Letter.createMailbox(sender, "커비", map, null, null, NOW));
+        first.seal("a".repeat(64), NOW);
+        em.flush();
+
+        Letter second = em.persistAndFlush(Letter.createMailbox(sender, "소니", map, null, null, NOW));
+
+        assertThat(second.getId()).isNotNull();
+    }
+
+    @Test
+    void 다른_사람은_같은_마일맵에_각자_초안을_가질_수_있다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
+
+        Letter other = em.persistAndFlush(Letter.createMailbox(user(), "소니", map, null, null, NOW));
+
+        assertThat(other.getId()).isNotNull();
+    }
+
+    @Test
     void 마일맵_편지에_평문_본문을_넣으면_DB가_거절한다() {
         MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
         Long letterId = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)).getId();
 
         assertThatThrownBy(() -> jdbc.update(
                 "UPDATE letters SET letter_data = '{\"content\":\"평문\"}'::jsonb WHERE letter_id = ?", letterId))
+                .hasMessageContaining("letters_mailbox_data_chk");
+    }
+
+    @Test
+    void 마일맵_편지는_v만_있고_ct가_없으면_DB가_거절한다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        Long letterId = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)).getId();
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE letters SET letter_data = '{\"v\":1,\"kid\":\"k\"}'::jsonb WHERE letter_id = ?", letterId))
                 .hasMessageContaining("letters_mailbox_data_chk");
     }
 

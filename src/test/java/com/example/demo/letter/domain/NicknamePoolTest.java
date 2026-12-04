@@ -21,7 +21,7 @@ class NicknamePoolTest {
     @Test
     void 아무것도_안_썼으면_풀_안의_이름을_고른다() {
         for (int i = 0; i < 50; i++) {
-            assertThat(NicknamePool.pick(List.of(), random)).isIn(NicknamePool.NAMES);
+            assertThat(NicknamePool.pick(List.of(), null, random)).isIn(NicknamePool.NAMES);
         }
     }
 
@@ -31,21 +31,28 @@ class NicknamePoolTest {
         used.remove("아크"); // 아크만 남김
 
         for (int i = 0; i < 20; i++) {
-            assertThat(NicknamePool.pick(used, random)).isEqualTo("아크");
+            assertThat(NicknamePool.pick(used, null, random)).isEqualTo("아크");
         }
     }
 
     @Test
     void 풀을_다_쓰면_번호_없이_풀_안의_이름을_다시_고른다() {
         for (int i = 0; i < 50; i++) {
-            assertThat(NicknamePool.pick(NicknamePool.NAMES, random)).isIn(NicknamePool.NAMES);
+            assertThat(NicknamePool.pick(NicknamePool.NAMES, null, random)).isIn(NicknamePool.NAMES);
+        }
+    }
+
+    @Test
+    void 다시_뽑기는_풀을_다_써도_지금_이름을_다시_주지_않는다() {
+        for (int i = 0; i < 500; i++) {
+            assertThat(NicknamePool.pick(NicknamePool.NAMES, "커비", random)).isIn(NicknamePool.NAMES).isNotEqualTo("커비");
         }
     }
 
     @Test
     void 여러_번_뽑으면_이름이_골고루_나온다() {
         Set<String> seen = new HashSet<>();
-        for (int i = 0; i < 400; i++) seen.add(NicknamePool.pick(List.of(), random));
+        for (int i = 0; i < 400; i++) seen.add(NicknamePool.pick(List.of(), null, random));
 
         assertThat(seen).hasSizeGreaterThan(20);
     }
