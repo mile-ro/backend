@@ -76,7 +76,7 @@ class MileMapPersistenceTest {
     void 마일맵_편지를_저장하고_조회하면_종류와_봉투가_그대로다() {
         User owner = user();
         MileMap map = map(owner, MileMapKind.PERSONAL, "a".repeat(64));
-        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, "{\"design\":\"SOCK\"}", NOW));
+        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, "{\"design\":\"SOCK\"}", null, NOW));
         em.clear();
 
         Letter found = em.find(Letter.class, saved.getId());
@@ -87,11 +87,83 @@ class MileMapPersistenceTest {
     }
 
     @Test
-    void 같은_마일맵에서_산타_번호는_겹칠_수_없다() {
+    void 같은_마일맵에서_닉네임이_같아도_저장된다() {
+        // V5에서 고유 인덱스를 없앴다: 풀(25개)을 다 쓰면 같은 이름이 다시 나올 수 있다
         MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
-        em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, NOW));
+        em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
 
-        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, NOW)));
+        Letter second = em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
+
+        assertThat(second.getId()).isNotNull();
+    }
+
+    @Test
+    void 같은_사람이_같은_마일맵에_초안을_둘_만들_수_없다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        User sender = user();
+        em.persistAndFlush(Letter.createMailbox(sender, "커비", map, null, null, NOW));
+
+        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(sender, "소니", map, null, null, NOW)));
+    }
+
+    @Test
+    void 봉인한_뒤에는_같은_사람이_같은_마일맵에_다시_초안을_쓸_수_있다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        User sender = user();
+        Letter first = em.persistAndFlush(Letter.createMailbox(sender, "커비", map, null, null, NOW));
+        first.seal("a".repeat(64), NOW);
+        em.flush();
+
+        Letter second = em.persistAndFlush(Letter.createMailbox(sender, "소니", map, null, null, NOW));
+
+        assertThat(second.getId()).isNotNull();
+    }
+
+    @Test
+    void 다른_사람은_같은_마일맵에_각자_초안을_가질_수_있다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
+
+        Letter other = em.persistAndFlush(Letter.createMailbox(user(), "소니", map, null, null, NOW));
+
+        assertThat(other.getId()).isNotNull();
+    }
+
+    @Test
+    void 마일맵_편지에_평문_본문을_넣으면_DB가_거절한다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        Long letterId = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)).getId();
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE letters SET letter_data = '{\"content\":\"평문\"}'::jsonb WHERE letter_id = ?", letterId))
+                .hasMessageContaining("letters_mailbox_data_chk");
+    }
+
+    @Test
+    void 마일맵_편지는_v만_있고_ct가_없으면_DB가_거절한다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        Long letterId = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)).getId();
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE letters SET letter_data = '{\"v\":1,\"kid\":\"k\"}'::jsonb WHERE letter_id = ?", letterId))
+                .hasMessageContaining("letters_mailbox_data_chk");
+    }
+
+    @Test
+    void 마일맵_편지는_암호화_모양이면_저장된다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        String encrypted = "{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"c\"}";
+
+        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, encrypted, NOW));
+
+        assertThat(saved.getId()).isNotNull();
+    }
+
+    @Test
+    void 거리_편지의_옛_평문_본문은_그대로_저장된다() {
+        Letter saved = em.persistAndFlush(Letter.create(user(), "민수", "안녕", "{\"content\":\"옛 평문\"}", null, NOW));
+
+        assertThat(saved.getId()).isNotNull();
     }
 
     @Test

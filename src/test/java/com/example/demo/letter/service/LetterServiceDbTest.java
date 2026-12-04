@@ -1,0 +1,335 @@
+package com.example.demo.letter.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.example.demo.TestcontainersConfiguration;
+import com.example.demo.global.exception.BusinessException;
+import com.example.demo.global.exception.ErrorCode;
+import com.example.demo.letter.exception.LetterErrorCode;
+import com.example.demo.letter.domain.NicknamePool;
+import com.example.demo.letter.infra.LetterDataCipher;
+import com.example.demo.milemap.domain.MileMap;
+import com.example.demo.milemap.domain.MileMapKind;
+import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.user.domain.User;
+import com.example.demo.user.repository.UserRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * 실제 Postgres에서 초안 생성·재사용·닉네임 풀 뽑기·닉네임 다시 뽑기와 에러 규칙을 확인한다.
+ * 서비스의 트랜잭션이 실제로 커밋되도록 테스트 트랜잭션은 끄고, 저장된 행은 SQL로 직접 읽는다.
+ * 암호화기는 가짜로 바꿔 「평문 본문이 암호화기를 거쳐 DB에 들어간다」만 본다(암호화 자체는 LetterDataCipherTest).
+ */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({TestcontainersConfiguration.class, LetterService.class, LetterServiceDbTest.Json.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class LetterServiceDbTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-03T00:00:00Z");
+    private static final Instant OPENS_AT = Instant.parse("2026-12-24T15:00:00Z");
+
+    @TestConfiguration
+    static class Json {
+        @Bean
+        JsonMapper jsonMapper() {
+            return JsonMapper.builder().build();
+        }
+    }
+
+    @Autowired LetterService service;
+    @Autowired UserRepository users;
+    @Autowired MileMapRepository mileMaps;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired com.example.demo.letter.repository.LetterRepository letters;
+    @Autowired JsonMapper json;
+    @MockitoBean Clock clock;
+    @MockitoBean LetterDataCipher cipher;
+
+    private Long owner;
+    private Long friend;
+    private String mapId;
+
+    @BeforeEach
+    void setUp() {
+        when(clock.instant()).thenReturn(NOW);
+        when(cipher.encrypt(anyString())).thenReturn("{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"ENC\"}");
+        User ownerUser = users.save(User.create(null, null, NOW));
+        owner = ownerUser.getId();
+        friend = users.save(User.create(null, null, NOW)).getId();
+        MileMap map = mileMaps.save(MileMap.create(ownerUser, MileMapKind.PERSONAL, "혜지", "11440",
+                "a".repeat(64), OPENS_AT, NOW));
+        mapId = map.getPublicId().toString();
+    }
+
+    @AfterEach
+    void tearDown() {
+        jdbc.update("DELETE FROM letters");
+        jdbc.update("DELETE FROM maps");
+        jdbc.update("DELETE FROM users");
+    }
+
+    @Test
+    void 새_초안은_닉네임_풀의_이름이고_본문은_암호화되어_저장된다() {
+        LetterService.Draft draft = service.createDraft(friend, mapId, "SOCK", null, "혜지야 안녕");
+
+        assertThat(draft.created()).isTrue();
+        assertThat(draft.senderNickname()).isIn(NicknamePool.NAMES);
+        verify(cipher).encrypt(contains("혜지야 안녕"));
+        String letterData = jdbc.queryForObject(
+                "SELECT letter_data::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
+        assertThat(letterData).contains("\"v\": 1").doesNotContain("혜지야");
+        String envelope = jdbc.queryForObject(
+                "SELECT envelope::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
+        assertThat(envelope).contains("SOCK");
+    }
+
+    @Test
+    void 꾸미기_정보도_봉투에_저장된다() {
+        LetterService.Draft draft = service.createDraft(friend, mapId, "SOCK",
+                json.readTree("{\"sticker\":\"별똥별\"}"), null);
+
+        String envelope = jdbc.queryForObject(
+                "SELECT envelope::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
+        assertThat(envelope).contains("SOCK").contains("decoration").contains("별똥별");
+    }
+
+    @Test
+    void 마일맵이_없는_1대1_편지의_닉네임은_바꿀_수_없다() {
+        User sender = users.findById(friend).orElseThrow();
+        Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(
+                sender, "혜지", "한마디", null, null, NOW)).getId();
+
+        assertCode(() -> service.rerollNickname(friend, distanceLetter), LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
+    void 본문이_없으면_letter_data는_null이다() {
+        LetterService.Draft draft = service.createDraft(friend, mapId, null, null, null);
+
+        assertThat(jdbc.queryForObject("SELECT letter_data IS NULL AND envelope IS NULL FROM letters WHERE letter_id = ?",
+                Boolean.class, draft.letterId())).isTrue();
+    }
+
+    @Test
+    void 쓰던_초안이_있으면_새로_만들지_않고_그대로_돌려준다() {
+        LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
+
+        LetterService.Draft again = service.createDraft(friend, mapId, null, null, null);
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.letterId()).isEqualTo(first.letterId());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 같은_마일맵에서_닉네임은_겹치지_않는다() {
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < 6; i++) {
+            Long sender = users.save(User.create(null, null, NOW)).getId();
+            names.add(service.createDraft(sender, mapId, null, null, null).senderNickname());
+        }
+
+        assertThat(names).hasSize(6).allMatch(NicknamePool.NAMES::contains);
+    }
+
+    @Test
+    void 닉네임을_다시_뽑으면_다른_이름이_바로_저장된다() {
+        LetterService.Draft mine = service.createDraft(friend, mapId, null, null, null);
+
+        String nickname = service.rerollNickname(friend, mine.letterId());
+
+        assertThat(nickname).isIn(NicknamePool.NAMES).isNotEqualTo(mine.senderNickname());
+        assertThat(jdbc.queryForObject("SELECT sender_nickname FROM letters WHERE letter_id = ?",
+                String.class, mine.letterId())).isEqualTo(nickname);
+    }
+
+    @Test
+    void 남의_편지_닉네임은_바꿀_수_없다() {
+        LetterService.Draft mine = service.createDraft(friend, mapId, null, null, null);
+
+        assertCode(() -> service.rerollNickname(owner, mine.letterId()), LetterErrorCode.NOT_LETTER_OWNER);
+    }
+
+    @Test
+    void 없는_편지의_닉네임은_LETTER_NOT_FOUND() {
+        assertCode(() -> service.rerollNickname(friend, 999_999L), LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
+    void 봉인된_편지의_닉네임은_바꿀_수_없다() {
+        LetterService.Draft mine = service.createDraft(friend, mapId, null, null, null);
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", mine.letterId());
+
+        assertCode(() -> service.rerollNickname(friend, mine.letterId()), LetterErrorCode.ALREADY_SEALED);
+    }
+
+    @Test
+    void milemapId가_없으면_DISTANCE_LETTER_CLOSED() {
+        assertCode(() -> service.createDraft(friend, null, null, null, null), LetterErrorCode.DISTANCE_LETTER_CLOSED);
+    }
+
+    @Test
+    void 없는_마일맵이면_MAILBOX_NOT_FOUND() {
+        assertCode(() -> service.createDraft(friend, UUID.randomUUID().toString(), null, null, null),
+                LetterErrorCode.MAILBOX_NOT_FOUND);
+        assertCode(() -> service.createDraft(friend, "not-a-uuid", null, null, null),
+                LetterErrorCode.MAILBOX_NOT_FOUND);
+    }
+
+    @Test
+    void 주인이_자기_마일맵에_쓰면_MAILBOX_OWNER_CANNOT_WRITE이고_초안이_남지_않는다() {
+        assertCode(() -> service.createDraft(owner, mapId, null, null, "본문"), LetterErrorCode.MAILBOX_OWNER_CANNOT_WRITE);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isZero();
+    }
+
+    @Test
+    void 주인도_다른_사람의_마일맵에는_쓸_수_있다() {
+        MileMap others = mileMaps.save(MileMap.create(users.getReferenceById(friend), MileMapKind.PLACE, "친구맵", "11440",
+                "e".repeat(64), OPENS_AT, NOW));
+
+        LetterService.Draft d = service.createDraft(owner, others.getPublicId().toString(), null, null, null);
+
+        assertThat(d.created()).isTrue();
+    }
+
+    @Test
+    void 주인이_닫힌_마일맵에_쓰면_닫힘보다_주인_규칙이_먼저다() {
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.createDraft(owner, mapId, null, null, null), LetterErrorCode.MAILBOX_OWNER_CANNOT_WRITE);
+    }
+
+    @Test
+    void 열리는_시각이_되면_MAILBOX_CLOSED() {
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.createDraft(friend, mapId, null, null, null), LetterErrorCode.MAILBOX_CLOSED);
+        assertThat(List.of(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class))).containsExactly(0);
+    }
+
+    @Test
+    void 풀_25개를_다_쓰면_같은_이름이_다시_나와도_막히지_않는다() {
+        for (int i = 0; i < 26; i++) {
+            Long sender = users.save(User.create(null, null, NOW)).getId();
+            assertThat(service.createDraft(sender, mapId, null, null, null).created()).isTrue();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(26);
+        assertThat(jdbc.queryForList("SELECT DISTINCT sender_nickname FROM letters", String.class))
+                .hasSize(25).allMatch(NicknamePool.NAMES::contains);
+    }
+
+    @Test
+    void 풀을_다_쓴_마일맵에서도_다시_뽑으면_지금과_다른_이름이다() {
+        Long mineId = null;
+        for (int i = 0; i < 25; i++) {
+            Long sender = i == 0 ? friend : users.save(User.create(null, null, NOW)).getId();
+            LetterService.Draft d = service.createDraft(sender, mapId, null, null, null);
+            if (i == 0) mineId = d.letterId();
+        }
+
+        String before = jdbc.queryForObject("SELECT sender_nickname FROM letters WHERE letter_id = ?", String.class, mineId);
+        for (int i = 0; i < 40; i++) {
+            String after = service.rerollNickname(friend, mineId);
+            assertThat(after).isIn(NicknamePool.NAMES).isNotEqualTo(before);
+            before = after;
+        }
+    }
+
+    @Test
+    void 같은_사용자가_동시에_여러_번_불러도_초안은_하나만_생긴다() throws Exception {
+        int threads = 10;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<LetterService.Draft>> results = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return service.createDraft(friend, mapId, null, null, null);
+            }));
+        }
+        start.countDown();
+        List<LetterService.Draft> drafts = new ArrayList<>();
+        for (Future<LetterService.Draft> f : results) drafts.add(f.get());
+        pool.shutdown();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(1);
+        assertThat(drafts.stream().map(LetterService.Draft::letterId).distinct()).hasSize(1);
+        assertThat(drafts.stream().filter(LetterService.Draft::created)).hasSize(1);
+    }
+
+    @Test
+    void 봉인한_뒤에는_같은_마일맵에_새_초안을_쓸_수_있다() {
+        LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
+
+        LetterService.Draft second = service.createDraft(friend, mapId, null, null, null);
+
+        assertThat(second.created()).isTrue();
+        assertThat(second.letterId()).isNotEqualTo(first.letterId());
+    }
+
+    @Test
+    void 봉투_꾸미기는_객체이고_16KB_이하일_때만_받는다() {
+        JsonMapper m = JsonMapper.builder().build();
+        JsonNode array = m.readTree("[1,2]");
+        JsonNode string = m.readTree("\"x\"");
+        JsonNode number = m.readTree("5");
+        JsonNode tooBig = m.readTree("{\"stickers\":\"" + "a".repeat(17_000) + "\"}");
+        for (JsonNode bad : List.of(array, string, number, tooBig)) {
+            assertCode(() -> service.createDraft(friend, mapId, null, bad, null), LetterErrorCode.INVALID_ENVELOPE_DECORATION);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isZero();
+
+        JsonNode ok = m.readTree("{\"stickers\":[{\"key\":\"star\",\"x\":0.4,\"y\":0.2}]}");
+        assertThat(service.createDraft(friend, mapId, "SOCK", ok, null).created()).isTrue();
+    }
+
+    @Test
+    void 봉투_꾸미기가_JSON_null이면_없는_것으로_본다() {
+        JsonNode nullNode = JsonMapper.builder().build().readTree("null");
+
+        LetterService.Draft d = service.createDraft(friend, mapId, null, nullNode, null);
+
+        assertThat(jdbc.queryForObject("SELECT envelope IS NULL FROM letters WHERE letter_id = ?", Boolean.class, d.letterId())).isTrue();
+    }
+
+    private void assertCode(Runnable action, ErrorCode expected) {
+        assertThatThrownBy(action::run)
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(expected);
+    }
+}

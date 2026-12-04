@@ -25,6 +25,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation platform('software.amazon.awssdk:bom:2.59.15')
 	implementation 'software.amazon.awssdk:s3'
+	implementation 'software.amazon.awssdk:kms'
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
@@ -43,4 +44,5 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 	environment 'S3_BUCKET', 'test-bucket' // 앱은 S3_BUCKET이 없으면 기동 실패. 테스트용 더미 값
+	environment 'KMS_KEY_ID', 'alias/test-key' // KMS_KEY_ID도 마찬가지. 테스트는 KmsClient를 mock으로 바꿔 쓴다
 }

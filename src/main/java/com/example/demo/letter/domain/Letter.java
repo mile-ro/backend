@@ -123,17 +123,27 @@ public class Letter {
 
     /** 크리스마스 마일맵에 남기는 편지의 초안. 한마디는 없다. */
     public static Letter createMailbox(User sender, String senderNickname, MileMap mileMap,
-                                       String envelope, Instant now) {
+                                       String envelope, String letterData, Instant now) {
         if (sender == null) throw new LetterException(SENDER_REQUIRED);
         if (senderNickname == null || senderNickname.isBlank()) throw new LetterException(NICKNAME_REQUIRED);
         if (senderNickname.length() > NICKNAME_MAX) throw new LetterException(NICKNAME_TOO_LONG);
         if (mileMap == null) throw new LetterException(MILEMAP_REQUIRED);
         if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
-        Letter letter = new Letter(sender, senderNickname, null, null, null, now);
+        Letter letter = new Letter(sender, senderNickname, null, letterData, null, now);
         letter.type = LetterType.MAILBOX;
         letter.mileMap = mileMap;
         letter.envelope = envelope;
         return letter;
+    }
+
+    /** 닉네임 다시 뽑기. 봉인 전에만 바꿀 수 있다. */
+    public void changeNickname(String senderNickname, Instant now) {
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (senderNickname == null || senderNickname.isBlank()) throw new LetterException(NICKNAME_REQUIRED);
+        if (senderNickname.length() > NICKNAME_MAX) throw new LetterException(NICKNAME_TOO_LONG);
+        if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
+        this.senderNickname = senderNickname;
+        this.updatedAt = now;
     }
 
     public void seal(String shareTokenHash, Instant now) {

@@ -68,6 +68,7 @@
 - **키**: 마스터 키는 KMS가 관리한다(코드·환경 변수·저장소에 키를 두지 않는다). 서버는 EC2 IAM 역할로 `GenerateDataKey`와 `Decrypt`만 호출한다. KMS 키를 삭제하면 편지를 복구할 수 없으므로 삭제 보호와 키 회전 정책이 필요하다(**[확인]** 인프라 담당).
 - **책임 경계**: 엔티티(`Letter`)는 암호문 문자열만 가진다. 암호화와 복호화는 `LetterDataCipher`(인프라 계층)가 하고, 서비스가 저장 전에 `encrypt`, 열기 응답 전에 `decrypt`를 부른다. 도메인은 암호화를 모른다.
 - **옛 데이터**: 기존 1:1 편지의 `letter_data`는 `v` 필드가 없는 평문이다. 복호화할 때 `v`가 없으면 평문으로 읽고, 쓸 때는 항상 암호화한다.
+- **DB 방어선(V4)**: 마일맵(MAILBOX) 편지의 `letter_data`는 비었거나 `v`와 `ct`가 있는 모양이어야 한다(`letters_mailbox_data_chk`). 평문이 실수로 들어가면 DB가 거절한다. 1:1 편지는 옛 평문 때문에 제외. 구현: `LetterDataCipher`(`letter/infra`), KMS 키는 환경 변수 `KMS_KEY_ID`.
 - **배포 주의**: 새 버전이 암호화한 1:1 편지를 옛 버전이 읽으면 깨진다(두 버전이 같은 DB를 쓰는 롤링 배포 구간). 구간을 짧게 두거나 옛 버전이 내려간 뒤에 1:1 편지를 열어야 한다. 크리스마스 편지는 옛 버전이 모르는 종류라 영향이 없다.
 - **사진 파일 자체**: S3 서버 측 암호화(SSE-KMS)를 켠다. 파일 읽기 주소는 12/25 0시 이후, 주인에게만 짧게 유효한 주소로 내려간다.
 - 암호화된 본문은 DB에서 검색할 수 없다(검색 기능은 없으니 문제없다).
@@ -141,7 +142,7 @@
   "pins": [
     {
       "letterId": 12,
-      "senderNickname": "산타 3",
+      "senderNickname": "커비",
       "envelopeDesign": "SOCK",
       "envelopeImageUrl": "https://s3...",
       "departureSigunguCode": "26350",
@@ -201,16 +202,19 @@
 
 응답 `201`
 ```json
-{ "letterId": 12, "senderNickname": "산타 3" }
+{ "letterId": 12, "senderNickname": "커비" }
 ```
-- 「산타 N」은 서버가 같은 마일맵 안에서 겹치지 않게 정한다. DB가 마지막으로 막고(고유 인덱스 `letters_map_nickname_uq`), 충돌하면 다음 번호로 다시 시도한다(최대 5회 제안). **[결정 F4]**
+- 닉네임은 서버가 닉네임 풀(25개: 커비, 소니, 미니, 감자, 신지, 에디, 카일, 카티, 해나, 훈, 데이빗, 미아, 옴마, 감야, 우찬, 카본, 상현, 지니, 뚜뚜, 쳇쳇, 스카이, 테리, 도리, 로보, 아크)에서 같은 마일맵 안에서 아직 안 쓰인 이름을 무작위로 뽑는다. 풀을 다 쓰면(26통째부터) 이미 쓰인 이름에서 다시 뽑는다(번호는 붙이지 않음, 이름이 겹칠 수 있음). 고유 인덱스 `letters_map_nickname_uq`는 이 때문에 V5에서 삭제했다. **[결정 F4, 12/4 닉네임 풀·이름만·중복 허용으로 변경]**
 - 이미 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 `200`으로 돌려준다(새로 만들면 `201`). **[결정 Q5]**
+- 구현 메모(#7): 상태 코드는 `ErrorCode.status()`로 정한다(기본 400, `LetterErrorCode`에서 403/404/409 지정). `milemapId`가 UUID 형식이 아니어도 `404 MAILBOX_NOT_FOUND`. 닉네임 다시 뽑기(`POST /api/letters/{id}/nickname`)도 세션 필수이며 내 편지가 아니면 `403 NOT_LETTER_OWNER`, 봉인된 편지는 `409 ALREADY_SEALED`.
+- 구현 메모(#7 보강): 같은 사용자가 같은 마일맵에 쓰던 초안(DRAFT)은 DB가 하나만 허용한다(V6, 부분 고유 인덱스 `letters_one_draft_per_map_uq`). 동시에 두 번 불러도 초안은 하나이고 나머지는 그 초안을 `200`으로 받는다. 봉인한 뒤에는 다시 쓸 수 있다. `envelopeDecoration`은 JSON 객체이고 16KB 이하여야 하며 아니면 `400 INVALID_ENVELOPE_DECORATION`(JSON `null`은 「없음」). 닉네임 다시 뽑기는 풀을 다 쓴 마일맵에서도 지금 이름은 다시 주지 않는다. 같은 마일맵에서 여러 명이 동시에 요청하면 풀이 안 찼어도 같은 이름이 나올 수 있다(V5로 고유 인덱스를 없앤 결과).
 - 봉인한 뒤 같은 마일맵에 다시 편지를 쓸 수 있고, 편지 수 제한은 없다. **[결정 Q5]**
 
 | 코드 | code | 의미 |
 |---|---|---|
 | 401 | `NO_SESSION` | 세션 없음 |
 | 403 | `DISTANCE_LETTER_CLOSED` | 시즌 중에 `milemapId` 없이 만듦 |
+| 403 | `MAILBOX_OWNER_CANNOT_WRITE` | 주인이 자기 마일맵에 편지를 만듦(프런트는 주인을 C03으로 보내지만 서버에서도 막음. 닫힘 409보다 먼저 판정. 쿠키를 잃은 주인은 새 사용자라 구분할 수 없음) |
 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
 | 409 | `MAILBOX_CLOSED` | 12/25 0시가 지나 닫힌 마일맵 |
 
@@ -221,7 +225,7 @@
 ```json
 {
   "letterId": 12,
-  "senderNickname": "산타 3",
+  "senderNickname": "커비",
   "envelopeDesign": "SOCK",
   "envelopeDecoration": { "stickers": [] },
   "envelopeImageUrl": null,
@@ -237,7 +241,7 @@
 - `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404` 없는 편지.
 
 ### POST `/api/letters/{letterId}/nickname` 닉네임 다시 뽑기
-응답 `200` `{ "senderNickname": "산타 7" }` (바로 저장됨). **[명세]**
+응답 `200` `{ "senderNickname": "아크" }` (바로 저장됨). **[명세]**
 
 ### PATCH `/api/letters/{letterId}` 편지 임시 저장
 보낸 칸만 바꾼다. 응답은 `204`(본문 없음). **[명세]**
@@ -324,7 +328,7 @@
 응답 `200`
 ```json
 {
-  "senderNickname": "산타 3",
+  "senderNickname": "커비",
   "recipientName": "혜지",
   "envelopeDesign": "SOCK",
   "envelopeDecoration": { "stickers": [] },
