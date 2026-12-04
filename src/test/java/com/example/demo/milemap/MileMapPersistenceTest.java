@@ -76,7 +76,7 @@ class MileMapPersistenceTest {
     void 마일맵_편지를_저장하고_조회하면_종류와_봉투가_그대로다() {
         User owner = user();
         MileMap map = map(owner, MileMapKind.PERSONAL, "a".repeat(64));
-        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, "{\"design\":\"SOCK\"}", NOW));
+        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, "{\"design\":\"SOCK\"}", null, NOW));
         em.clear();
 
         Letter found = em.find(Letter.class, saved.getId());
@@ -89,9 +89,36 @@ class MileMapPersistenceTest {
     @Test
     void 같은_마일맵에서_산타_번호는_겹칠_수_없다() {
         MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
-        em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, NOW));
+        em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW));
 
-        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, NOW)));
+        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)));
+    }
+
+    @Test
+    void 마일맵_편지에_평문_본문을_넣으면_DB가_거절한다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        Long letterId = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)).getId();
+
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE letters SET letter_data = '{\"content\":\"평문\"}'::jsonb WHERE letter_id = ?", letterId))
+                .hasMessageContaining("letters_mailbox_data_chk");
+    }
+
+    @Test
+    void 마일맵_편지는_암호화_모양이면_저장된다() {
+        MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
+        String encrypted = "{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"c\"}";
+
+        Letter saved = em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, encrypted, NOW));
+
+        assertThat(saved.getId()).isNotNull();
+    }
+
+    @Test
+    void 거리_편지의_옛_평문_본문은_그대로_저장된다() {
+        Letter saved = em.persistAndFlush(Letter.create(user(), "민수", "안녕", "{\"content\":\"옛 평문\"}", null, NOW));
+
+        assertThat(saved.getId()).isNotNull();
     }
 
     @Test
