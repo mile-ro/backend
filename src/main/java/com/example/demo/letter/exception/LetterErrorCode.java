@@ -22,8 +22,7 @@ public enum LetterErrorCode implements ErrorCode {
     MAILBOX_NOT_FOUND("마일맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
     MAILBOX_CLOSED("이미 닫힌 마일맵입니다.", HttpStatus.CONFLICT),
     LETTER_NOT_FOUND("편지를 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
-    NOT_LETTER_OWNER("내가 쓴 편지가 아닙니다.", HttpStatus.FORBIDDEN),
-    NICKNAME_ALLOCATION_FAILED("닉네임을 정하지 못했습니다. 잠시 후 다시 시도해 주세요.", HttpStatus.CONFLICT);
+    NOT_LETTER_OWNER("내가 쓴 편지가 아닙니다.", HttpStatus.FORBIDDEN);
 
     private final String message;
     private final HttpStatus status;

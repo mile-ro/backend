@@ -87,11 +87,14 @@ class MileMapPersistenceTest {
     }
 
     @Test
-    void 같은_마일맵에서_산타_번호는_겹칠_수_없다() {
+    void 같은_마일맵에서_닉네임이_같아도_저장된다() {
+        // V5에서 고유 인덱스를 없앴다: 풀(25개)을 다 쓰면 같은 이름이 다시 나올 수 있다
         MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
-        em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW));
+        em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
 
-        assertDbRejects(() -> em.persistAndFlush(Letter.createMailbox(user(), "산타 1", map, null, null, NOW)));
+        Letter second = em.persistAndFlush(Letter.createMailbox(user(), "커비", map, null, null, NOW));
+
+        assertThat(second.getId()).isNotNull();
     }
 
     @Test

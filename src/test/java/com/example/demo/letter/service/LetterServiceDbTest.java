@@ -2,11 +2,7 @@ package com.example.demo.letter.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,8 +11,8 @@ import com.example.demo.TestcontainersConfiguration;
 import com.example.demo.global.exception.BusinessException;
 import com.example.demo.global.exception.ErrorCode;
 import com.example.demo.letter.exception.LetterErrorCode;
+import com.example.demo.letter.domain.NicknamePool;
 import com.example.demo.letter.infra.LetterDataCipher;
-import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.domain.MileMapKind;
 import com.example.demo.milemap.repository.MileMapRepository;
@@ -24,7 +20,9 @@ import com.example.demo.user.domain.User;
 import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,15 +34,13 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 실제 Postgres에서 초안 생성·재사용·산타 번호·닉네임 다시 뽑기와 에러 규칙을 확인한다.
+ * 실제 Postgres에서 초안 생성·재사용·닉네임 풀 뽑기·닉네임 다시 뽑기와 에러 규칙을 확인한다.
  * 서비스의 트랜잭션이 실제로 커밋되도록 테스트 트랜잭션은 끄고, 저장된 행은 SQL로 직접 읽는다.
  * 암호화기는 가짜로 바꿔 「평문 본문이 암호화기를 거쳐 DB에 들어간다」만 본다(암호화 자체는 LetterDataCipherTest).
  */
@@ -71,7 +67,6 @@ class LetterServiceDbTest {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
-    @MockitoSpyBean LetterRepository letters;
 
     private Long owner;
     private Long friend;
@@ -97,11 +92,11 @@ class LetterServiceDbTest {
     }
 
     @Test
-    void 새_초안은_산타_1이고_본문은_암호화되어_저장된다() {
+    void 새_초안은_닉네임_풀의_이름이고_본문은_암호화되어_저장된다() {
         LetterService.Draft draft = service.createDraft(friend, mapId, "SOCK", null, "혜지야 안녕");
 
         assertThat(draft.created()).isTrue();
-        assertThat(draft.senderNickname()).isEqualTo("산타 1");
+        assertThat(draft.senderNickname()).isIn(NicknamePool.NAMES);
         verify(cipher).encrypt(contains("혜지야 안녕"));
         String letterData = jdbc.queryForObject(
                 "SELECT letter_data::text FROM letters WHERE letter_id = ?", String.class, draft.letterId());
@@ -131,24 +126,25 @@ class LetterServiceDbTest {
     }
 
     @Test
-    void 다른_사람이_쓰면_다음_산타_번호를_받는다() {
-        service.createDraft(friend, mapId, null, null, null);
+    void 같은_마일맵에서_닉네임은_겹치지_않는다() {
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < 6; i++) {
+            Long sender = users.save(User.create(null, null, NOW)).getId();
+            names.add(service.createDraft(sender, mapId, null, null, null).senderNickname());
+        }
 
-        LetterService.Draft second = service.createDraft(owner, mapId, null, null, null);
-
-        assertThat(second.senderNickname()).isEqualTo("산타 2");
+        assertThat(names).hasSize(6).allMatch(NicknamePool.NAMES::contains);
     }
 
     @Test
-    void 닉네임을_다시_뽑으면_새_번호가_바로_저장된다() {
-        service.createDraft(owner, mapId, null, null, null);
+    void 닉네임을_다시_뽑으면_다른_이름이_바로_저장된다() {
         LetterService.Draft mine = service.createDraft(friend, mapId, null, null, null);
 
         String nickname = service.rerollNickname(friend, mine.letterId());
 
-        assertThat(nickname).isEqualTo("산타 3");
+        assertThat(nickname).isIn(NicknamePool.NAMES).isNotEqualTo(mine.senderNickname());
         assertThat(jdbc.queryForObject("SELECT sender_nickname FROM letters WHERE letter_id = ?",
-                String.class, mine.letterId())).isEqualTo("산타 3");
+                String.class, mine.letterId())).isEqualTo(nickname);
     }
 
     @Test
@@ -193,35 +189,15 @@ class LetterServiceDbTest {
     }
 
     @Test
-    void 산타_번호가_겹치면_다음_번호로_다시_시도해_성공한다() {
-        service.createDraft(friend, mapId, null, null, null); // 산타 1
-        clearInvocations(letters);
-        // 첫 시도에서 "쓰인 번호가 없다"고 잘못 세어 산타 1을 또 잡게 만든다 → 고유 인덱스 충돌. 다시 셀 땐 1
-        doReturn(0, 1).when(letters).maxSantaNumber(anyLong());
+    void 풀_25개를_다_쓰면_같은_이름이_다시_나와도_막히지_않는다() {
+        for (int i = 0; i < 26; i++) {
+            Long sender = users.save(User.create(null, null, NOW)).getId();
+            assertThat(service.createDraft(sender, mapId, null, null, null).created()).isTrue();
+        }
 
-        LetterService.Draft second = service.createDraft(owner, mapId, null, null, null);
-
-        assertThat(second.senderNickname()).isEqualTo("산타 2");
-        verify(letters, times(2)).maxSantaNumber(anyLong());
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(2);
-    }
-
-    @Test
-    void 닉네임_충돌이_5번_이어지면_NICKNAME_ALLOCATION_FAILED() {
-        service.createDraft(friend, mapId, null, null, null);
-        clearInvocations(letters);
-        doReturn(0).when(letters).maxSantaNumber(anyLong()); // 계속 0이라고 답해 매번 산타 1과 충돌
-
-        assertCode(() -> service.createDraft(owner, mapId, null, null, null),
-                LetterErrorCode.NICKNAME_ALLOCATION_FAILED);
-        verify(letters, times(5)).maxSantaNumber(anyLong());
-    }
-
-    @Test
-    void 닉네임_충돌이_아닌_제약_위반은_재시도하지_않고_그대로_던진다() {
-        assertThatThrownBy(() -> service.createDraft(999_999L, mapId, null, null, null)) // 없는 사용자: FK 위반
-                .isInstanceOf(DataIntegrityViolationException.class);
-        verify(letters, times(1)).maxSantaNumber(anyLong());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM letters", Integer.class)).isEqualTo(26);
+        assertThat(jdbc.queryForList("SELECT DISTINCT sender_nickname FROM letters", String.class))
+                .hasSize(25).allMatch(NicknamePool.NAMES::contains);
     }
 
     private void assertCode(Runnable action, ErrorCode expected) {

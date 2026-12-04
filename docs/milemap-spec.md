@@ -15,7 +15,7 @@
 | 본문·사진 | `letter_data` = `{content, photoKey, photoLayout}` | 표 변경 없음. 암호화(KMS 봉투)는 별도(backend#7, #21) |
 | 한마디 | 평문 칸 유지, NOT NULL 해제, 크리스마스 편지에서는 항상 null | `hanmadi` NOT NULL 해제 |
 | 봉인 | 크리스마스 편지는 본문·출발 지역만 필수. 편지 SEALED와 `deliveries` 생성은 한 트랜잭션 | `deliveries.arrival_sigungu_code`에 `maps.home_sigungu_code` 복사 |
-| 산타 번호 | 같은 마일맵 안에서 중복 금지, 충돌하면 다음 번호로 재시도 | `letters_map_nickname_uq` 고유 인덱스 |
+| 닉네임 | 25개 풀에서 무작위, 안 쓰인 이름 우선(풀 소진 후엔 중복 허용, 번호 없음) | 고유 인덱스 `letters_map_nickname_uq`는 V5에서 삭제 |
 | 봉인 뒤 또 쓰기 | 가능, 초안이 있으면 그 초안 재사용 | DB 제약 없음(앱 로직) |
 
 ## V2__milemap.sql
@@ -199,7 +199,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
   "pins": [
     {
       "letterId": 12,
-      "senderNickname": "산타 3",
+      "senderNickname": "커비",
       "envelopeDesign": "SOCK",
       "envelopeImageUrl": "https://s3...",
       "departureSigunguCode": "26350",
@@ -259,9 +259,9 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 
 응답 `201`
 ```json
-{ "letterId": 12, "senderNickname": "산타 3" }
+{ "letterId": 12, "senderNickname": "커비" }
 ```
-- 「산타 N」은 서버가 같은 마일맵 안에서 겹치지 않게 정한다. DB가 마지막으로 막고(고유 인덱스 `letters_map_nickname_uq`), 충돌하면 다음 번호로 다시 시도한다(최대 5회 제안). **[결정 F4]**
+- 닉네임은 서버가 닉네임 풀(25개: 커비, 소니, 미니, 감자, 신지, 에디, 카일, 카티, 해나, 훈, 데이빗, 미아, 옴마, 감야, 우찬, 카본, 상현, 지니, 뚜뚜, 쳇쳇, 스카이, 테리, 도리, 로보, 아크)에서 같은 마일맵 안에서 아직 안 쓰인 이름을 무작위로 뽑는다. 풀을 다 쓰면(26통째부터) 이미 쓰인 이름에서 다시 뽑는다(번호는 붙이지 않음, 이름이 겹칠 수 있음). 고유 인덱스 `letters_map_nickname_uq`는 이 때문에 V5에서 삭제했다. **[결정 F4, 12/4 닉네임 풀·이름만·중복 허용으로 변경]**
 - 이미 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 `200`으로 돌려준다(새로 만들면 `201`). **[결정 Q5]**
 - 구현 메모(#7): 상태 코드는 `ErrorCode.status()`로 정한다(기본 400, `LetterErrorCode`에서 403/404/409 지정). `milemapId`가 UUID 형식이 아니어도 `404 MAILBOX_NOT_FOUND`. 닉네임 다시 뽑기(`POST /api/letters/{id}/nickname`)도 세션 필수이며 내 편지가 아니면 `403 NOT_LETTER_OWNER`, 봉인된 편지는 `409 ALREADY_SEALED`.
 - 봉인한 뒤 같은 마일맵에 다시 편지를 쓸 수 있고, 편지 수 제한은 없다. **[결정 Q5]**
@@ -280,7 +280,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 ```json
 {
   "letterId": 12,
-  "senderNickname": "산타 3",
+  "senderNickname": "커비",
   "envelopeDesign": "SOCK",
   "envelopeDecoration": { "stickers": [] },
   "envelopeImageUrl": null,
@@ -296,7 +296,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 - `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404` 없는 편지.
 
 ### POST `/api/letters/{letterId}/nickname` 닉네임 다시 뽑기
-응답 `200` `{ "senderNickname": "산타 7" }` (바로 저장됨). **[명세]**
+응답 `200` `{ "senderNickname": "아크" }` (바로 저장됨). **[명세]**
 
 ### PATCH `/api/letters/{letterId}` 편지 임시 저장
 보낸 칸만 바꾼다. 응답은 `204`(본문 없음). **[명세]**
@@ -383,7 +383,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 응답 `200`
 ```json
 {
-  "senderNickname": "산타 3",
+  "senderNickname": "커비",
   "recipientName": "혜지",
   "envelopeDesign": "SOCK",
   "envelopeDecoration": { "stickers": [] },

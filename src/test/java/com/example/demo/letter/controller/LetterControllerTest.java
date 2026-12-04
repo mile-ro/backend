@@ -50,18 +50,18 @@ class LetterControllerTest {
     @Test
     void 새_초안은_201과_번호_닉네임을_준다() {
         given(letterService.createDraft(42L, MAP, "SOCK", null, "본문"))
-                .willReturn(new LetterService.Draft(12L, "산타 3", true));
+                .willReturn(new LetterService.Draft(12L, "커비", true));
 
         MvcTestResult result = post("/api/letters",
                 "{\"milemapId\":\"" + MAP + "\",\"envelopeDesign\":\"SOCK\",\"content\":\"본문\"}");
 
-        assertThat(result).hasStatus(201).bodyJson().isLenientlyEqualTo("{\"letterId\":12,\"senderNickname\":\"산타 3\"}");
+        assertThat(result).hasStatus(201).bodyJson().isLenientlyEqualTo("{\"letterId\":12,\"senderNickname\":\"커비\"}");
     }
 
     @Test
     void 쓰던_초안을_돌려줄_땐_200() {
         given(letterService.createDraft(42L, MAP, null, null, null))
-                .willReturn(new LetterService.Draft(12L, "산타 3", false));
+                .willReturn(new LetterService.Draft(12L, "커비", false));
 
         assertThat(post("/api/letters", "{\"milemapId\":\"" + MAP + "\"}")).hasStatus(200);
     }
@@ -92,10 +92,10 @@ class LetterControllerTest {
 
     @Test
     void 닉네임_다시_뽑기는_200과_새_닉네임() {
-        given(letterService.rerollNickname(42L, 12L)).willReturn("산타 7");
+        given(letterService.rerollNickname(42L, 12L)).willReturn("아크");
 
         assertThat(post("/api/letters/12/nickname", null)).hasStatus(200).bodyJson()
-                .isLenientlyEqualTo("{\"senderNickname\":\"산타 7\"}");
+                .isLenientlyEqualTo("{\"senderNickname\":\"아크\"}");
     }
 
     @Test
