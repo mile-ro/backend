@@ -11,6 +11,7 @@ import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,29 @@ public class SessionService {
         return findActive(rawToken, clock.instant())
                 .map(session -> session.getUser().getId())
                 .orElseThrow(() -> new SessionException(NO_SESSION));
+    }
+
+    /**
+     * 이미 있는 사용자에게 세션을 새로 준다(관리 링크로 되찾을 때). start()와 달리 새 사용자를 만들지 않는다.
+     */
+    @Transactional
+    public IssuedSession issueFor(User user) {
+        return issue(user, clock.instant());
+    }
+
+    /**
+     * keepRawToken 세션만 남기고, 이 사용자의 아직 끊기지 않은 다른 세션을 모두 강제 종료한다. 끊은 개수를 돌려준다.
+     * 관리 링크를 새로 받을 때 쓴다: 옛 링크로 다른 사람이 받아 간 세션까지 무효로 만든다.
+     */
+    @Transactional
+    public int revokeOthers(Long userId, String keepRawToken) {
+        Instant now = clock.instant();
+        String keepHash = OpaqueTokens.hash(keepRawToken);
+        List<Session> others = sessionRepository.findByUser_IdAndRevokedAtIsNull(userId).stream()
+                .filter(session -> !session.getTokenHash().equals(keepHash))
+                .toList();
+        others.forEach(session -> session.revoke(now));
+        return others.size();
     }
 
     private IssuedSession issue(User user, Instant now) {
