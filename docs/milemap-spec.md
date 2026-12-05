@@ -334,7 +334,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
    ```
    응답 `200`
    ```json
-   { "uploadUrl": "https://s3...", "photoKey": "letters/12/photo/uuid.jpg" }
+   { "key": "letters/12/photo/uuid.jpg", "uploadUrl": "https://s3..." }
    ```
    - `purpose`: `LETTER_PHOTO`(본문 사진) 또는 `ENVELOPE_IMAGE`(누끼). **[결정]** 이 두 값으로 고정하고 backend#35에 통보한다.
    - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
@@ -442,7 +442,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 
 1. ~~`POST /api/milemaps/sessions`의 요청 형식~~ → 본문 `{token}`으로 구현(backend#8).
 2. ~~「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리)~~ → `@LoginUser(required = false)`로 구현(backend#38).
-3. 사진 `purpose` 분리와 응답 이름 `photoKey` — backend#35.
+3. ~~사진 `purpose` 분리와 응답 이름~~ → 확정: 업로드 URL 응답 필드는 `key`(누끼 이미지도 같은 API로 발급하므로 사진 전용 이름 `photoKey`를 쓰지 않는다). 저장된 `letter_data` 안의 칸 이름 `photoKey`는 그대로. (12/5)
 4. `POST /api/letters`가 기존 초안을 돌려줄 때의 응답 코드(`200` 제안).
 5. ~~봉인된 편지 PATCH 에러 코드~~ → 확정(아래).
 6. ~~`CLOSED` 이후 편지 열기~~ → 확정(아래).
