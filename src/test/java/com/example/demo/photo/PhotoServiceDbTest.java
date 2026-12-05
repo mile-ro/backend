@@ -136,6 +136,29 @@ class PhotoServiceDbTest {
     }
 
     @Test
+    void 다른_편지의_key가_저장돼_있으면_칸만_비우고_S3_객체는_지우지_않는다() {
+        for (String foreign : new String[] {"letters/%d/photo/0b8f3c1e-0000-4000-8000-000000000001.png".formatted(letterId + 1),
+                "garbage", "letters/%d/envelope/0b8f3c1e-0000-4000-8000-000000000001.png".formatted(letterId)}) {
+            storeData("{\"content\":\"본문\",\"photoKey\":\"" + foreign + "\"}");
+
+            service.deletePhoto(friend, letterId);
+
+            verify(storage, never()).delete(anyString());
+        }
+    }
+
+    @Test
+    void 복호화한_값이_객체가_아니어도_500이_아니라_아무_일도_하지_않는다() {
+        for (String weird : new String[] {"[1]", "\"x\"", "null", "5"}) {
+            storeData(weird);
+
+            service.deletePhoto(friend, letterId);
+        }
+        verify(storage, never()).delete(anyString());
+        verify(cipher, never()).encrypt(anyString());
+    }
+
+    @Test
     void 사진이_없으면_아무_일도_하지_않는다() {
         service.deletePhoto(friend, letterId); // letter_data 없음
         storeData("{\"content\":\"본문\"}");

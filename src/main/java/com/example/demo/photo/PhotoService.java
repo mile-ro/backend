@@ -30,7 +30,7 @@ public class PhotoService {
     @Transactional(readOnly = true)
     public PhotoStorage.UploadUrl issueUploadUrl(Long userId, Long letterId, String purpose,
                                                  String contentType, long contentLength) {
-        editableLetter(userId, letterId);
+        editableLetter(userId, letterId, false);
         return storage.issueUploadUrl(letterId, purpose, contentType, contentLength);
     }
 
@@ -40,19 +40,21 @@ public class PhotoService {
      */
     @Transactional
     public void deletePhoto(Long userId, Long letterId) {
-        Letter letter = editableLetter(userId, letterId);
+        Letter letter = editableLetter(userId, letterId, true);
         if (letter.getLetterData() == null) return;
-        ObjectNode data = (ObjectNode) json.readTree(cipher.decrypt(letter.getLetterData()));
+        if (!(json.readTree(cipher.decrypt(letter.getLetterData())) instanceof ObjectNode data)) return;
         if (!data.path("photoKey").isString()) return;
         String key = data.get("photoKey").asString();
         data.remove("photoKey");
         data.remove("photoLayout");
         letter.changeLetterData(cipher.encrypt(data.toString()), clock.instant());
-        storage.delete(key);
+        // 저장된 key를 그대로 믿지 않는다. 이 편지의 사진 폴더가 아니면 칸만 비우고 S3 객체는 건드리지 않는다.
+        if (key.startsWith("letters/" + letterId + "/photo/")) storage.delete(key);
     }
 
-    private Letter editableLetter(Long userId, Long letterId) {
-        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+    /** forUpdate=true면 행을 잠가 읽는다(letter_data를 고쳐 쓸 때). */
+    private Letter editableLetter(Long userId, Long letterId, boolean forUpdate) {
+        Letter letter = (forUpdate ? letters.findByIdForUpdate(letterId) : letters.findById(letterId)).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
         if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
         if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
         return letter;
