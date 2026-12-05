@@ -15,7 +15,9 @@ import com.example.demo.sigungu.exception.SigunguException;
 import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -40,7 +42,11 @@ public class LetterService {
 
     private static final int MAX_DECORATION_CHARS = 16_384;
     private static final int MAX_CONTENT_CHARS = 1_000;
-    private static final int MAX_DESIGN_CHARS = 30;
+    private static final int MAX_STICKERS = 50;
+    private static final double MAX_COORD = 1_000_000;
+    private static final Pattern DESIGN = Pattern.compile("^[A-Za-z0-9_-]{1,30}$");
+    private static final Pattern STICKER_KEY = Pattern.compile("^[A-Za-z0-9_-]{1,50}$");
+    private static final Set<String> STICKER_FIELDS = Set.of("key", "x", "y", "scale", "rotation");
     private static final String ONE_DRAFT_INDEX = "letters_one_draft_per_map_uq";
 
     public record Draft(Long letterId, String senderNickname, boolean created) {}
@@ -97,7 +103,7 @@ public class LetterService {
      */
     @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
-        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
         if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
         if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지는 이 API 대상이 아니다
         if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
@@ -116,35 +122,46 @@ public class LetterService {
                 throw new LetterException(INVALID_REGION);
             }
         }
-        if (p.envelopeDesign() != null && (p.envelopeDesign().isBlank() || p.envelopeDesign().length() > MAX_DESIGN_CHARS)) {
-            throw new LetterException(INVALID_ENVELOPE);
-        }
-        validateStickers(p.envelopeDecoration());
-        String prefix = "letters/" + letterId + "/envelope/";
+        // 봉투 값은 평문 JSON으로 저장되어 지도 핀에 쓰이므로 허용 문자만 받는다(NUL·스크립트·경로 우회 차단).
+        if (p.envelopeDesign() != null && !DESIGN.matcher(p.envelopeDesign()).matches()) throw new LetterException(INVALID_ENVELOPE);
+        validateEnvelopeDecoration(p.envelopeDecoration());
         String key = p.envelopeImageKey();
-        if (key != null && (!key.startsWith(prefix) || key.length() == prefix.length() || key.contains(".."))) {
+        if (key != null && !Pattern.compile("^letters/" + letterId + "/envelope/[A-Za-z0-9-]{1,64}\\.(jpg|png|webp)$").matcher(key).matches()) {
             throw new LetterException(INVALID_ENVELOPE);
         }
-        JsonNode l = p.photoLayout();
-        if (l != null && !(l.isObject() && l.path("x").isNumber() && l.path("y").isNumber() && l.path("scale").isNumber())) {
-            throw new LetterException(INVALID_PHOTO_LAYOUT);
-        }
+        validatePhotoLayout(p.photoLayout());
     }
 
-    /** 꾸미기는 {"stickers":[{key,x,y,scale?,rotation?}]} 모양이어야 한다. 크기 제한은 만들 때와 같다. */
-    private static void validateStickers(JsonNode decoration) {
+    /** 사진 위치는 {x,y,scale}만, 모두 유한한 숫자여야 한다. 다른 칸은 받지 않는다. */
+    private static void validatePhotoLayout(JsonNode l) {
+        if (l == null) return;
+        boolean ok = l.isObject() && l.size() == 3 && isCoord(l.get("x")) && isCoord(l.get("y")) && isCoord(l.get("scale"));
+        if (!ok) throw new LetterException(INVALID_PHOTO_LAYOUT);
+    }
+
+    private static boolean isCoord(JsonNode n) {
+        return n != null && n.isNumber() && Math.abs(n.asDouble()) <= MAX_COORD; // 1e999 같은 값은 Infinity가 되어 걸러진다
+    }
+
+    /** 꾸미기는 {"stickers":[{key,x,y,scale?,rotation?}]}만 받는다. 스티커는 최대 50개, 그 밖의 필드는 거절. */
+    private static void validateEnvelopeDecoration(JsonNode decoration) {
         if (decoration == null) return;
-        if (!decoration.isObject() || decoration.toString().length() > MAX_DECORATION_CHARS) {
-            throw new LetterException(INVALID_ENVELOPE);
+        if (!decoration.isObject() || decoration.toString().length() > MAX_DECORATION_CHARS) throw new LetterException(INVALID_ENVELOPE);
+        for (String field : decoration.propertyNames()) {
+            if (!field.equals("stickers")) throw new LetterException(INVALID_ENVELOPE);
         }
         JsonNode stickers = decoration.path("stickers");
         if (stickers.isMissingNode()) return;
-        if (!stickers.isArray()) throw new LetterException(INVALID_ENVELOPE);
+        if (!stickers.isArray() || stickers.size() > MAX_STICKERS) throw new LetterException(INVALID_ENVELOPE);
         for (JsonNode s : stickers) {
-            boolean ok = s.isObject() && s.path("key").isString() && !s.path("key").asString().isBlank()
-                    && s.path("x").isNumber() && s.path("y").isNumber()
-                    && (!s.has("scale") || s.get("scale").isNumber())
-                    && (!s.has("rotation") || s.get("rotation").isNumber());
+            boolean ok = s.isObject() && s.path("key").isString() && STICKER_KEY.matcher(s.get("key").asString()).matches()
+                    && isCoord(s.get("x")) && isCoord(s.get("y"))
+                    && (!s.has("scale") || isCoord(s.get("scale"))) && (!s.has("rotation") || isCoord(s.get("rotation")));
+            if (ok) {
+                for (String field : s.propertyNames()) {
+                    if (!STICKER_FIELDS.contains(field)) ok = false;
+                }
+            }
             if (!ok) throw new LetterException(INVALID_ENVELOPE);
         }
     }
@@ -170,7 +187,7 @@ public class LetterService {
 
     @Transactional
     public String rerollNickname(Long userId, Long letterId) {
-        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
         if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
         if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지엔 풀 닉네임이 없다
         letter.changeNickname(nickname(letter.getMileMap(), letter.getSenderNickname()), clock.instant());

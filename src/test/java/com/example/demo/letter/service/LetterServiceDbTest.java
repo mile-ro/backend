@@ -468,6 +468,77 @@ class LetterServiceDbTest {
         assertThat(column("envelope::text", id)).contains("SOCK");
     }
 
+    @Test
+    void 봉투_값에_허용되지_않는_문자나_필드가_있으면_INVALID_ENVELOPE() {
+        Long id = draft();
+        String ok = "{\"key\":\"star\",\"x\":1,\"y\":1}";
+        String[] badDecorations = {
+                "{\"stickers\":[{\"key\":\"<script>\",\"x\":1,\"y\":1}]}",
+                "{\"stickers\":[{\"key\":\"a\\u0000b\",\"x\":1,\"y\":1}]}",
+                "{\"stickers\":[{\"key\":\"s\",\"x\":1,\"y\":1,\"onclick\":\"x\"}]}",
+                "{\"stickers\":[{\"key\":\"s\",\"x\":1e999,\"y\":1}]}",
+                "{\"stickers\":[" + (ok + ",").repeat(50) + ok + "]}", // 51개
+                "{\"stickers\":[],\"html\":\"<b>\"}"};
+        for (String bad : badDecorations) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, null, null, json.readTree(bad), null, null)),
+                    LetterErrorCode.INVALID_ENVELOPE);
+        }
+        for (String design : new String[] {"<script>", "a\u0000b", "한글", "a b"}) {
+            assertCode(() -> service.saveDraft(friend, id, patch(null, design, null, null)), LetterErrorCode.INVALID_ENVELOPE);
+        }
+        String prefix = "letters/" + id + "/envelope/";
+        for (String key : new String[] {prefix + "a\u0000.png", prefix + "%2e%2e.png", prefix + "a/b.png", prefix + "a.svg",
+                prefix + "a".repeat(100_000) + ".png"}) {
+            assertCode(() -> service.saveDraft(friend, id, patch(null, null, key, null)), LetterErrorCode.INVALID_ENVELOPE);
+        }
+        assertThat(column("envelope::text", id)).doesNotContain("onclick").doesNotContain("script");
+    }
+
+    @Test
+    void 사진_위치에_다른_칸이나_너무_큰_수가_있으면_거절한다() {
+        Long id = draft();
+        for (String bad : new String[] {"{\"x\":1,\"y\":2,\"scale\":1,\"junk\":\"a\"}", "{\"x\":1e999,\"y\":2,\"scale\":1}",
+                "{\"x\":1,\"y\":2,\"scale\":10000000}"}) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, json.readTree(bad), null, null, null, null)),
+                    LetterErrorCode.INVALID_PHOTO_LAYOUT);
+        }
+    }
+
+    @Test
+    void 같은_편지에_동시에_저장해도_서로의_칸을_덮어쓰지_않는다() throws Exception {
+        java.util.Map<String, String> vault = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
+        when(cipher.encrypt(anyString())).thenAnswer(inv -> {
+            String id = "C" + seq.incrementAndGet();
+            vault.put(id, inv.getArgument(0));
+            return "{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"" + id + "\"}";
+        });
+        when(cipher.decrypt(anyString())).thenAnswer(inv -> vault.get(json.readTree((String) inv.getArgument(0)).get("ct").asString()));
+        Long id = draft();
+        service.saveDraft(friend, id, patch("처음", null, null, null));
+        JsonNode layout = json.readTree("{\"x\":1,\"y\":2,\"scale\":1}");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 15; i++) {
+                int round = i;
+                CountDownLatch go = new CountDownLatch(1);
+                Future<?> a = pool.submit(() -> { go.await(); service.saveDraft(friend, id, patch("본문" + round, null, null, null)); return null; });
+                Future<?> b = pool.submit(() -> { go.await(); service.saveDraft(friend, id, new LetterService.Patch(null, layout, null, null, null, null)); return null; });
+                go.countDown();
+                a.get();
+                b.get();
+                JsonNode data = json.readTree(vault.get(json.readTree(column("letter_data::text", id)).get("ct").asString()));
+                assertThat(data.get("content").asString()).isEqualTo("본문" + round);
+                assertThat(data.has("photoLayout")).as("round " + round).isTrue();
+                jdbc.update("UPDATE letters SET letter_data = NULL WHERE letter_id = ?", id);
+                service.saveDraft(friend, id, patch("초기", null, null, null));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private void assertCode(Runnable action, ErrorCode expected) {
         assertThatThrownBy(action::run)
                 .isInstanceOf(BusinessException.class)
