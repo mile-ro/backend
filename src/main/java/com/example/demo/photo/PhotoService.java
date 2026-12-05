@@ -2,6 +2,7 @@ package com.example.demo.photo;
 
 import static com.example.demo.letter.exception.LetterErrorCode.ALREADY_SEALED;
 import static com.example.demo.letter.exception.LetterErrorCode.LETTER_NOT_FOUND;
+import static com.example.demo.letter.exception.LetterErrorCode.MAILBOX_CLOSED;
 import static com.example.demo.letter.exception.LetterErrorCode.NOT_LETTER_OWNER;
 
 import com.example.demo.letter.domain.Letter;
@@ -16,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 편지에 붙는 사진의 업로드 주소 발급과 삭제. 내 편지이고 봉인 전일 때만 한다. */
+/** 편지에 붙는 사진의 업로드 주소 발급과 삭제. 내 편지이고 봉인 전, 마일맵이 열리기 전일 때만 한다. */
 @Service
 @RequiredArgsConstructor
 public class PhotoService {
@@ -57,6 +58,8 @@ public class PhotoService {
         Letter letter = (forUpdate ? letters.findByIdForUpdate(letterId) : letters.findById(letterId)).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
         if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
         if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        // 임시 저장(PATCH)·새 초안과 같은 규칙: 열리는 시각이 지난 마일맵의 편지는 고칠 수 없다. 1:1 편지는 마일맵이 없다.
+        if (letter.getMileMap() != null && !clock.instant().isBefore(letter.getMileMap().getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
         return letter;
     }
 }

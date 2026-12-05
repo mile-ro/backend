@@ -118,6 +118,32 @@ class PhotoServiceDbTest {
         org.mockito.Mockito.verifyNoInteractions(storage);
     }
 
+    @Test
+    void 열리는_시각이_지나면_발급도_삭제도_MAILBOX_CLOSED이고_봉인이_먼저다() {
+        storeData("{\"photoKey\":\"" + KEY.formatted(letterId) + "\"}");
+        var opens = Instant.parse("2026-12-24T15:00:00Z");
+
+        when(clock.instant()).thenReturn(opens.minusSeconds(1));
+        service.issueUploadUrl(friend, letterId, "LETTER_PHOTO", "image/png", 1); // 마지막 순간까지는 된다
+        when(clock.instant()).thenReturn(opens);
+        assertCode(() -> service.issueUploadUrl(friend, letterId, "LETTER_PHOTO", "image/png", 1), LetterErrorCode.MAILBOX_CLOSED);
+        assertCode(() -> service.deletePhoto(friend, letterId), LetterErrorCode.MAILBOX_CLOSED);
+        assertCode(() -> service.deletePhoto(owner, letterId), LetterErrorCode.NOT_LETTER_OWNER); // 남의 편지는 닫힘보다 먼저 거절
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", letterId);
+        assertCode(() -> service.deletePhoto(friend, letterId), LetterErrorCode.ALREADY_SEALED);
+        verify(storage, never()).delete(anyString());
+    }
+
+    @Test
+    void 마일맵이_없는_1대1_편지는_닫힘_검사에서_NPE_없이_지나간다() {
+        User sender = users.findById(friend).orElseThrow();
+        Long id = letters.save(Letter.create(sender, "혜지", "한마디", null, null, NOW)).getId();
+        when(clock.instant()).thenReturn(Instant.parse("2027-01-01T00:00:00Z"));
+
+        service.issueUploadUrl(friend, id, "LETTER_PHOTO", "image/png", 1);
+        service.deletePhoto(friend, id);
+    }
+
     // ---- 삭제 ----
 
     @Test
