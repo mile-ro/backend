@@ -216,7 +216,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 - 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`.
 - 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
 - `404` 없는 마일맵.
-- **[확인]** 쿠키가 없을 때 이 API가 401을 내지 않으려면 `@LoginUser`와 별개로 느슨한 로그인 처리가 필요하다(카일 확인 대기).
+- 구현 메모(#38): 컨트롤러는 `@LoginUser(required = false)`로 받는다. 쿠키가 없으면 세션을 조회하지 않고, 만료·폐기된 쿠키도 `401`이 아니라 친구(`isOwner=false`)로 본다. 핀은 봉인한 순서(`sealed_at`). `departedAt`은 봉인 시각(KST, `+09:00`). `envelopeDesign`·`envelopeImageUrl`은 `letters.envelope`의 `design`·`envelopeImageKey`에서 만들고, 읽기 주소는 presigned GET 10분(`app.s3.read-url-ttl-seconds`). 응답은 `Cache-Control: no-store`.
 
 ### POST `/api/milemaps/sessions` 관리 링크로 주인 세션 받기
 요청: 본문 `{ "token": "..." }` **[결정]** (토큰이 서버 접속 기록에 남지 않게 URL이 아니라 본문으로 받는다. 자동 진입과 붙여넣기가 같은 계약)
@@ -441,7 +441,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 ## 5. 아직 확인이 필요한 것
 
 1. ~~`POST /api/milemaps/sessions`의 요청 형식~~ → 본문 `{token}`으로 구현(backend#8).
-2. 「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리) — 카일.
+2. ~~「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리)~~ → `@LoginUser(required = false)`로 구현(backend#38).
 3. 사진 `purpose` 분리와 응답 이름 `photoKey` — backend#35.
 4. `POST /api/letters`가 기존 초안을 돌려줄 때의 응답 코드(`200` 제안).
 5. ~~봉인된 편지 PATCH 에러 코드~~ → 확정(아래).

@@ -18,6 +18,9 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
     @Query("select l.senderNickname from Letter l where l.mileMap.id = :mapId")
     List<String> findNicknamesByMapId(Long mapId);
 
+    /** 마일맵 보기의 「센 편지」: 봉인됐고 숨기지 않은 편지. 핀 순서는 봉인한 순서. */
+    List<Letter> findByMileMap_IdAndStatusAndHiddenAtIsNullOrderBySealedAtAscIdAsc(Long mapId, LetterStatus status);
+
     /** 읽고 고쳐 쓰는 작업(letter_data 병합 등)용. 같은 편지에 동시에 쓰면 뒤 요청이 앞 요청이 끝나길 기다린다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Letter l where l.id = :id")
