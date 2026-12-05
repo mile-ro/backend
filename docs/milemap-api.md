@@ -174,7 +174,7 @@
 | 400 | (검증 오류) | 토큰이 비었음 |
 | 404 | `INVALID_MANAGE_TOKEN` | 없는 토큰, 또는 새로 받아서 무효가 된 옛 토큰 |
 
-기존 주인에게 세션만 새로 발급해야 한다(새 사용자를 만들지 않는다). `SessionService.issue()`를 열어야 한다(backend#8).
+기존 주인에게 세션만 새로 발급한다(새 사용자를 만들지 않는다). 이미 다른 세션 쿠키가 있어도 주인 세션으로 덮어쓴다. 응답은 `Cache-Control: no-store`. 구현: `SessionService.issueFor`, `ManageLinkController`(backend#8).
 
 ### POST `/api/milemaps/{milemapId}/manage-link` 관리 링크 새로 받기
 세션 필요. 요청 본문 없음. **[명세]**
@@ -184,7 +184,9 @@
 { "manageUrl": "https://milero.kr/m/<새 토큰>" }
 ```
 - 새 해시로 덮어쓴다. 옛 링크는 이 순간부터 무효(404).
-- `401 NO_SESSION`, `403 NOT_MAILBOX_OWNER`(쿠키가 이 마일맵 주인이 아님), `404` 없는 마일맵.
+- 지금 브라우저의 세션만 남기고 주인의 다른 세션은 모두 끊는다(링크가 새어 남이 세션을 받아 갔을 수 있어서). **[결정 12/4 카일]**
+- `401 NO_SESSION`, `403 NOT_MAILBOX_OWNER`(쿠키가 이 마일맵 주인이 아님), `404 MAILBOX_NOT_FOUND`(없는 마일맵, UUID 모양이 아닌 ID 포함). 응답은 `Cache-Control: no-store`.
+- 링크 앞부분은 환경 변수 `MANAGE_LINK_URL_PREFIX`(기본 `https://milero.kr/m/`).
 - 관리 링크 「다시 보기」는 없다(서버에 원문이 없다).
 
 ---
@@ -379,13 +381,13 @@
 
 ## 5. 아직 확인이 필요한 것
 
-1. `POST /api/milemaps/sessions`의 요청 형식(본문 `{token}` 제안).
+1. ~~`POST /api/milemaps/sessions`의 요청 형식~~ → 본문 `{token}`으로 구현(backend#8).
 2. 「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리) — 카일.
 3. 사진 `purpose` 분리와 응답 이름 `photoKey` — backend#35.
 4. `POST /api/letters`가 기존 초안을 돌려줄 때의 응답 코드(`200` 제안).
 5. ~~봉인된 편지 PATCH 에러 코드~~ → 확정(아래).
 6. ~~`CLOSED` 이후 편지 열기~~ → 확정(아래).
-7. 카일·backend#8: 관리 링크 경로 확정과 `SessionService.issue()` 공개.
+7. ~~카일·backend#8: 관리 링크 경로 확정과 `SessionService.issue()` 공개~~ → 위 경로로 구현, `issueFor`로 공개.
 8. KMS 키 삭제 보호와 회전 정책, 서버 IAM 권한(`GenerateDataKey`, `Decrypt`) 확인(인프라 담당, common#3 기준).
 9. 편지가 0통일 때의 C05 변형 화면 디자인(디자이너 요청).
 10. 프런트에 전달: 누끼 스티커는 테두리·크기·회전을 이미지에 구워서 올린다.

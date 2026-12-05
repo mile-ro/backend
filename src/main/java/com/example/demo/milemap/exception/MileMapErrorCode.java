@@ -2,10 +2,9 @@ package com.example.demo.milemap.exception;
 
 import com.example.demo.global.exception.ErrorCode;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 
 @Getter
-@RequiredArgsConstructor
 public enum MileMapErrorCode implements ErrorCode {
     OWNER_REQUIRED("주인은 필수입니다."),
     KIND_REQUIRED("마일맵 종류는 필수입니다."),
@@ -16,9 +15,25 @@ public enum MileMapErrorCode implements ErrorCode {
     OPENS_AT_REQUIRED("오픈 시각은 필수입니다."),
     CREATED_AT_REQUIRED("생성 시각은 필수입니다."),
     // 없는 토큰과 새로 받아서 무효가 된 옛 토큰을 구분하지 않는다. 구분해서 알려 주면 토큰을 떠볼 수 있기 때문.
-    INVALID_MANAGE_TOKEN("관리 링크가 올바르지 않거나 더 이상 쓸 수 없습니다."),
-    MAILBOX_NOT_FOUND("마일맵을 찾을 수 없습니다."),
-    NOT_MAILBOX_OWNER("내 마일맵이 아닙니다.");
+    INVALID_MANAGE_TOKEN("관리 링크가 올바르지 않거나 더 이상 쓸 수 없습니다.", HttpStatus.NOT_FOUND),
+    MAILBOX_NOT_FOUND("마일맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
+    NOT_MAILBOX_OWNER("내 마일맵이 아닙니다.", HttpStatus.FORBIDDEN);
 
     private final String message;
+    private final HttpStatus status;
+
+    /** 도메인 검증 실패(서버가 잘못 만든 값)는 기본 400. API 계약에 있는 에러만 따로 정한다. */
+    MileMapErrorCode(String message) {
+        this(message, HttpStatus.BAD_REQUEST);
+    }
+
+    MileMapErrorCode(String message, HttpStatus status) {
+        this.message = message;
+        this.status = status;
+    }
+
+    @Override
+    public HttpStatus status() {
+        return status;
+    }
 }
