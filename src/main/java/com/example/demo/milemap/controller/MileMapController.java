@@ -4,6 +4,7 @@ import com.example.demo.global.auth.LoginUser;
 import com.example.demo.milemap.service.MileMapService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,8 @@ public class MileMapController {
         this.manageUrlPrefix = manageUrlPrefix;
     }
 
-    public record CreateRequest(@NotBlank @Size(max = 20) String name, @NotBlank String sigunguCode) {}
+    /** 시군구 코드는 비었거나 틀리면 서비스가 INVALID_LOCATION으로 답한다. 이름의 제어문자(NUL 등)는 DB가 못 받으므로 400. */
+    public record CreateRequest(@NotBlank @Size(max = 20) @Pattern(regexp = "^[^\\p{Cntrl}]*$") String name, String sigunguCode) {}
 
     public record CreateResponse(UUID milemapId, String name, String shareUrl, String manageUrl,
                                  String status, int letterCount) {}

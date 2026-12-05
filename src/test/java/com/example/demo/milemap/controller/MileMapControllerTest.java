@@ -71,10 +71,17 @@ class MileMapControllerTest {
     void 이름이_비었거나_20자를_넘거나_코드가_없으면_400이고_서비스를_부르지_않는다() {
         for (String body : new String[] {"{\"name\":\"\",\"sigunguCode\":\"11440\"}",
                 "{\"name\":\"" + "가".repeat(21) + "\",\"sigunguCode\":\"11440\"}",
-                "{\"name\":\"혜지\"}", "{}"}) {
+                "{\"name\":\"a\\u0000b\",\"sigunguCode\":\"11440\"}", "{}"}) {
             assertThat(post(body)).hasStatus(400);
         }
         verifyNoInteractions(mileMapService);
+    }
+
+    @Test
+    void 시군구_코드가_없으면_서비스까지_가서_INVALID_LOCATION이_된다() {
+        willThrow(new MileMapException(MileMapErrorCode.INVALID_LOCATION)).given(mileMapService).create(42L, "혜지", null);
+
+        assertThat(post("{\"name\":\"혜지\"}")).hasStatus(400).bodyJson().extractingPath("$.code").isEqualTo("INVALID_LOCATION");
     }
 
     @Test

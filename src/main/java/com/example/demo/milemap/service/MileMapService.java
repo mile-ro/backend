@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class MileMapService {
 
+    private static final String ONE_PER_OWNER_INDEX = "maps_one_personal_per_owner";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final MileMapRepository mileMaps;
@@ -61,8 +62,19 @@ public class MileMapService {
         try {
             mileMaps.saveAndFlush(map);
         } catch (DataIntegrityViolationException e) {
+            if (!isDuplicateOwner(e)) throw e; // 다른 제약·데이터 오류를 「이미 있음」으로 가리지 않는다
             throw new MileMapException(MAILBOX_ALREADY_EXISTS);
         }
         return new Created(map.getPublicId(), map.getName(), rawToken);
+    }
+
+    private static boolean isDuplicateOwner(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException c
+                    && ONE_PER_OWNER_INDEX.equals(c.getConstraintName())) {
+                return true;
+            }
+        }
+        return false;
     }
 }
