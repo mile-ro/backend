@@ -92,6 +92,7 @@
 - `milemapId`: 내가 만든 마일맵이 없으면 `null`
 - `draftLetterId`: 쓰던 초안이 있으면 번호, 없으면 `null`
 - `401 NO_SESSION` 처음 온 사람(에러가 아니라 신호로 쓴다)
+- 구현 메모(#39): `milemapId`는 내 PERSONAL 마일맵만 본다(장소 우체통 PLACE는 제외). `hasMailbox`는 `milemapId != null`과 같다. `emailVerified`는 `users.verified_at`. `draftLetterId`는 지금 항상 `null`(`POST /api/letters`가 쓰던 초안을 `200`으로 돌려주므로 따로 줄지 확인 중). 응답은 `Cache-Control: no-store`.
 
 ---
 
