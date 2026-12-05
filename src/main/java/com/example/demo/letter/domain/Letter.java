@@ -156,4 +156,12 @@ public class Letter {
         this.sealedAt = now;
         this.updatedAt = now;
     }
+
+    /** 본문 데이터(암호화된 letter_data)를 통째로 바꾼다. 봉인 전에만 가능. */
+    public void changeLetterData(String letterData, Instant now) {
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
+        this.letterData = letterData;
+        this.updatedAt = now;
+    }
 }
