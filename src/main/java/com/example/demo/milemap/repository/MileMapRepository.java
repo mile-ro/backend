@@ -14,6 +14,7 @@ public interface MileMapRepository extends JpaRepository<MileMap, Long> {
     /** API의 milemapId(UUID)로 찾는다. 내부 번호(map_id)는 밖으로 내보내지 않는다. */
     Optional<MileMap> findByPublicId(UUID publicId);
 
+    boolean existsByOwnerIdAndKind(Long ownerId, MileMapKind kind);
     /** 내 마일맵 찾기. PERSONAL은 주인당 하나(maps_one_personal_per_owner)라서 Optional로 충분하다. */
     Optional<MileMap> findByOwner_IdAndKind(Long ownerId, MileMapKind kind);
 }
