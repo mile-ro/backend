@@ -125,7 +125,23 @@ class MileMapServiceDbTest {
     }
 
     @Test
-    void KST_기준으로_십이월_첫날_0시부터_마지막날_끝까지_열려_있다() {
+    void 십이월_25일_0시부터는_닫힌_마일맵이라_만들_수_없다() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-24T15:00:00Z")); // KST 12/25 00:00 = opens_at
+        assertCode(() -> service.create(user.getId(), "혜지", "11440"), SEASON_CLOSED);
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-31T14:59:59Z")); // KST 12/31 23:59:59
+        assertCode(() -> service.create(user.getId(), "혜지", "11440"), SEASON_CLOSED);
+        assertThat(count()).isZero();
+    }
+
+    @Test
+    void 십이월_24일_마지막_순간까지는_만들_수_있다() {
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-24T14:59:59Z")); // KST 12/24 23:59:59
+        service.create(user.getId(), "혜지", "11440");
+        assertThat(count()).isEqualTo(1);
+    }
+
+    @Test
+    void KST_기준으로_십이월_첫날_0시부터_열려_있다() {
         when(clock.instant()).thenReturn(Instant.parse("2026-11-30T15:00:00Z")); // KST 12/1 00:00
         service.create(user.getId(), "혜지", "11440");
         assertThat(count()).isEqualTo(1);

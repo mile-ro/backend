@@ -39,13 +39,15 @@ public class MileMapService {
     public record Created(UUID milemapId, String name, String manageToken) {}
 
     /**
-     * POST /api/milemaps. 12월(KST)에만 열려 있고 사용자당 하나만 만든다. 오픈 시각은 그해 12/25 00:00 KST.
+     * POST /api/milemaps. 12/1 ~ 12/24(KST)에만 열려 있고 사용자당 하나만 만든다. 오픈 시각은 그해 12/25 00:00 KST.
      * 이미 있는지 먼저 보고, 동시에 두 번 와서 둘 다 통과해도 DB 고유 인덱스(maps_one_personal_per_owner)가 하나를 막는다.
      */
     @Transactional
     public Created create(Long userId, String name, String sigunguCode) {
         ZonedDateTime now = clock.instant().atZone(KST);
-        if (now.getMonth() != Month.DECEMBER) throw new MileMapException(SEASON_CLOSED);
+        // 12/25 00:00부터는 편지를 쓸 수 없는 닫힌 마일맵이 되므로 만들게 하지 않는다. 12/1 00:00 ~ 12/24 23:59:59(KST)만 연다.
+        var opensAt = LocalDate.of(now.getYear(), Month.DECEMBER, 25).atStartOfDay(KST).toInstant();
+        if (now.getMonth() != Month.DECEMBER || !now.toInstant().isBefore(opensAt)) throw new MileMapException(SEASON_CLOSED);
         try {
             sigungus.find(sigunguCode);
         } catch (SigunguException e) {
@@ -56,7 +58,6 @@ public class MileMapService {
         }
 
         String rawToken = OpaqueTokens.generate();
-        var opensAt = LocalDate.of(now.getYear(), Month.DECEMBER, 25).atStartOfDay(KST).toInstant();
         MileMap map = MileMap.create(users.getReferenceById(userId), MileMapKind.PERSONAL, name, sigunguCode,
                 OpaqueTokens.hash(rawToken), opensAt, now.toInstant());
         try {
