@@ -322,6 +322,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
   "envelopeImageKey": "letters/12/envelope/ab12.png" }
 ```
 - 봉인된 편지는 고칠 수 없다(`409 ALREADY_SEALED` **[결정]**).
+- 12/25 0시(마일맵 `opensAt`)가 지나면 임시 저장도 `409 MAILBOX_CLOSED`다. 봉인 때 처음 알게 되지 않도록 프론트가 바로 안내한다. 판정 순서는 봉인됨 → 닫힘 → 값 검증. **[결정]**
 
 ### 사진 올리기 (3단계)
 **[명세] backend#35 반영**
@@ -452,6 +453,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 ## 6. 확정된 결정 (참고)
 
 - 봉인된 편지를 PATCH하면 `409 ALREADY_SEALED`. (12/4)
+- 12/25 0시 이후 PATCH는 `409 MAILBOX_CLOSED`. 새 초안 만들기와 같은 규칙. (12/5)
 - 시즌 종료(`CLOSED`) 뒤에도 편지 열기는 허용한다. 새 편지 쓰기만 막는다. 데이터 모델 변경 없음. (12/4)
 
 - OPENED는 C07, READY_TO_OPEN은 C05, 0통이면 C05 변형.

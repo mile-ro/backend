@@ -99,7 +99,7 @@ public class LetterService {
 
     /**
      * 편지 임시 저장. 본문·사진 위치는 letter_data(암호화)에 병합하고, 봉투와 출발 지역은 평문 칸에 쓴다.
-     * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 값 검증(400). 검증에 걸리면 아무것도 저장하지 않는다.
+     * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED) → 값 검증(400). 검증에 걸리면 아무것도 저장하지 않는다.
      */
     @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
@@ -107,6 +107,7 @@ public class LetterService {
         if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
         if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지는 이 API 대상이 아니다
         if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (!clock.instant().isBefore(letter.getMileMap().getOpensAt())) throw new LetterException(MAILBOX_CLOSED); // createDraft와 같은 규칙
 
         validate(letterId, p);
         letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),

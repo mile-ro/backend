@@ -452,6 +452,19 @@ class LetterServiceDbTest {
     }
 
     @Test
+    void 열리는_시각이_지나면_임시_저장도_MAILBOX_CLOSED이고_아무것도_바뀌지_않는다() {
+        Long id = draft();
+
+        when(clock.instant()).thenReturn(OPENS_AT.minusSeconds(1));
+        service.saveDraft(friend, id, patch(null, null, null, "11110")); // 마지막 순간까지는 저장된다
+        when(clock.instant()).thenReturn(OPENS_AT);
+        assertCode(() -> service.saveDraft(friend, id, patch(null, null, null, "11140")), LetterErrorCode.MAILBOX_CLOSED);
+        assertCode(() -> service.saveDraft(friend, id, patch("가".repeat(2000), null, null, null)), LetterErrorCode.MAILBOX_CLOSED); // 값 검증보다 먼저
+
+        assertThat(column("departure_sigungu_code", id)).isEqualTo("11110");
+    }
+
+    @Test
     void 마일맵이_없는_1대1_편지는_임시_저장_대상이_아니다() {
         User sender = users.findById(friend).orElseThrow();
         Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(sender, "혜지", "한마디", null, null, NOW)).getId();
