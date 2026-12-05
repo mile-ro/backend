@@ -1,6 +1,7 @@
 package com.example.demo.milemap.repository;
 
 import com.example.demo.milemap.domain.MileMap;
+import com.example.demo.milemap.domain.MileMapKind;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,4 +13,6 @@ public interface MileMapRepository extends JpaRepository<MileMap, Long> {
 
     /** API의 milemapId(UUID)로 찾는다. 내부 번호(map_id)는 밖으로 내보내지 않는다. */
     Optional<MileMap> findByPublicId(UUID publicId);
+
+    boolean existsByOwnerIdAndKind(Long ownerId, MileMapKind kind);
 }

@@ -1,0 +1,68 @@
+package com.example.demo.milemap.service;
+
+import static com.example.demo.milemap.exception.MileMapErrorCode.INVALID_LOCATION;
+import static com.example.demo.milemap.exception.MileMapErrorCode.MAILBOX_ALREADY_EXISTS;
+import static com.example.demo.milemap.exception.MileMapErrorCode.SEASON_CLOSED;
+
+import com.example.demo.global.token.OpaqueTokens;
+import com.example.demo.milemap.domain.MileMap;
+import com.example.demo.milemap.domain.MileMapKind;
+import com.example.demo.milemap.exception.MileMapException;
+import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.sigungu.SigunguCatalog;
+import com.example.demo.sigungu.exception.SigunguException;
+import com.example.demo.user.repository.UserRepository;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class MileMapService {
+
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+    private final MileMapRepository mileMaps;
+    private final UserRepository users;
+    private final SigunguCatalog sigungus;
+    private final Clock clock;
+
+    /** manageToken은 원문이다. DB에는 해시만 들어가므로 이 반환값이 원문을 볼 수 있는 유일한 자리다. */
+    public record Created(UUID milemapId, String name, String manageToken) {}
+
+    /**
+     * POST /api/milemaps. 12월(KST)에만 열려 있고 사용자당 하나만 만든다. 오픈 시각은 그해 12/25 00:00 KST.
+     * 이미 있는지 먼저 보고, 동시에 두 번 와서 둘 다 통과해도 DB 고유 인덱스(maps_one_personal_per_owner)가 하나를 막는다.
+     */
+    @Transactional
+    public Created create(Long userId, String name, String sigunguCode) {
+        ZonedDateTime now = clock.instant().atZone(KST);
+        if (now.getMonth() != Month.DECEMBER) throw new MileMapException(SEASON_CLOSED);
+        try {
+            sigungus.find(sigunguCode);
+        } catch (SigunguException e) {
+            throw new MileMapException(INVALID_LOCATION);
+        }
+        if (mileMaps.existsByOwnerIdAndKind(userId, MileMapKind.PERSONAL)) {
+            throw new MileMapException(MAILBOX_ALREADY_EXISTS);
+        }
+
+        String rawToken = OpaqueTokens.generate();
+        var opensAt = LocalDate.of(now.getYear(), Month.DECEMBER, 25).atStartOfDay(KST).toInstant();
+        MileMap map = MileMap.create(users.getReferenceById(userId), MileMapKind.PERSONAL, name, sigunguCode,
+                OpaqueTokens.hash(rawToken), opensAt, now.toInstant());
+        try {
+            mileMaps.saveAndFlush(map);
+        } catch (DataIntegrityViolationException e) {
+            throw new MileMapException(MAILBOX_ALREADY_EXISTS);
+        }
+        return new Created(map.getPublicId(), map.getName(), rawToken);
+    }
+}

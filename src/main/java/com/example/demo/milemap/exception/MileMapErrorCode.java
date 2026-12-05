@@ -17,7 +17,10 @@ public enum MileMapErrorCode implements ErrorCode {
     // 없는 토큰과 새로 받아서 무효가 된 옛 토큰을 구분하지 않는다. 구분해서 알려 주면 토큰을 떠볼 수 있기 때문.
     INVALID_MANAGE_TOKEN("관리 링크가 올바르지 않거나 더 이상 쓸 수 없습니다.", HttpStatus.NOT_FOUND),
     MAILBOX_NOT_FOUND("마일맵을 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
-    NOT_MAILBOX_OWNER("내 마일맵이 아닙니다.", HttpStatus.FORBIDDEN);
+    NOT_MAILBOX_OWNER("내 마일맵이 아닙니다.", HttpStatus.FORBIDDEN),
+    INVALID_LOCATION("올바르지 않은 지역입니다."),
+    SEASON_CLOSED("지금은 마일맵을 만들 수 없는 기간입니다.", HttpStatus.FORBIDDEN),
+    MAILBOX_ALREADY_EXISTS("이미 내 마일맵이 있습니다.", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus status;
