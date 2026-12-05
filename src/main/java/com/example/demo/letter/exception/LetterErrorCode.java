@@ -24,7 +24,11 @@ public enum LetterErrorCode implements ErrorCode {
     MAILBOX_CLOSED("이미 닫힌 마일맵입니다.", HttpStatus.CONFLICT),
     LETTER_NOT_FOUND("편지를 찾을 수 없습니다.", HttpStatus.NOT_FOUND),
     NOT_LETTER_OWNER("내가 쓴 편지가 아닙니다.", HttpStatus.FORBIDDEN),
-    INVALID_ENVELOPE_DECORATION("봉투 꾸미기 값은 16KB 이하의 JSON 객체여야 합니다.");
+    INVALID_ENVELOPE_DECORATION("봉투 꾸미기 값은 16KB 이하의 JSON 객체여야 합니다."),
+    CONTENT_TOO_LONG("본문은 1,000자 이하여야 합니다."),
+    INVALID_REGION("존재하지 않는 출발 지역입니다."),
+    INVALID_ENVELOPE("봉투 값이 올바르지 않습니다."),
+    INVALID_PHOTO_LAYOUT("사진 위치 값이 올바르지 않습니다.");
 
     private final String message;
     private final HttpStatus status;

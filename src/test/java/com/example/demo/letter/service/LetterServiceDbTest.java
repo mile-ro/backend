@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,6 +33,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -64,6 +66,11 @@ class LetterServiceDbTest {
         @Bean
         JsonMapper jsonMapper() {
             return JsonMapper.builder().build();
+        }
+
+        @Bean
+        com.example.demo.sigungu.SigunguCatalog sigunguCatalog() {
+            return com.example.demo.sigungu.SigunguCatalog.fromClasspath();
         }
     }
 
@@ -324,6 +331,225 @@ class LetterServiceDbTest {
         LetterService.Draft d = service.createDraft(friend, mapId, null, nullNode, null);
 
         assertThat(jdbc.queryForObject("SELECT envelope IS NULL FROM letters WHERE letter_id = ?", Boolean.class, d.letterId())).isTrue();
+    }
+
+    // ---- PATCH 임시 저장 ----
+
+    private static LetterService.Patch patch(String content, String design, String key, String sigungu) {
+        return new LetterService.Patch(content, null, design, null, key, sigungu);
+    }
+
+    private Long draft() {
+        return service.createDraft(friend, mapId, "SOCK", null, null).letterId();
+    }
+
+    private String column(String col, Long id) {
+        return jdbc.queryForObject("SELECT " + col + " FROM letters WHERE letter_id = ?", String.class, id);
+    }
+
+    @Test
+    void 임시_저장은_보낸_칸만_바꾸고_나머지는_그대로_둔다() {
+        Long id = draft();
+
+        service.saveDraft(friend, id, patch(null, null, null, "11110"));
+
+        assertThat(column("departure_sigungu_code", id)).isEqualTo("11110");
+        assertThat(column("envelope::text", id)).contains("SOCK");
+        assertThat(column("letter_data::text", id)).isNull();
+        verify(cipher, never()).encrypt(anyString());
+    }
+
+    @Test
+    void 본문은_복호화한_기존_데이터에_병합해_다시_암호화한다() {
+        Long id = draft();
+        jdbc.update("UPDATE letters SET letter_data = '{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"OLD\"}'::jsonb WHERE letter_id = ?", id);
+        when(cipher.decrypt(contains("OLD"))).thenReturn("{\"photoKey\":\"letters/1/photo/a.jpg\",\"content\":\"옛 본문\"}");
+
+        service.saveDraft(friend, id, new LetterService.Patch("새 본문", json.readTree("{\"x\":0.1,\"y\":0.2,\"scale\":1}"),
+                null, null, null, null));
+
+        ArgumentCaptor<String> plain = ArgumentCaptor.forClass(String.class);
+        verify(cipher).encrypt(plain.capture());
+        assertThat(json.readTree(plain.getValue()).get("content").asString()).isEqualTo("새 본문");
+        assertThat(plain.getValue()).contains("photoKey").contains("photoLayout").doesNotContain("옛 본문");
+        assertThat(column("letter_data::text", id)).contains("ENC").doesNotContain("새 본문");
+    }
+
+    @Test
+    void 봉투_칸은_평문에_병합되고_다른_칸은_유지된다() {
+        Long id = draft();
+
+        service.saveDraft(friend, id, new LetterService.Patch(null, null, null,
+                json.readTree("{\"stickers\":[{\"key\":\"star\",\"x\":0.4,\"y\":0.2,\"scale\":1.2}]}"),
+                "letters/" + id + "/envelope/a.png", null));
+
+        JsonNode envelope = json.readTree(column("envelope::text", id));
+        assertThat(envelope.get("design").asString()).isEqualTo("SOCK");
+        assertThat(envelope.get("decoration").get("stickers").size()).isEqualTo(1);
+        assertThat(envelope.get("envelopeImageKey").asString()).isEqualTo("letters/" + id + "/envelope/a.png");
+    }
+
+    @Test
+    void 본문이_1000자를_넘으면_CONTENT_TOO_LONG이고_1000자는_된다() {
+        Long id = draft();
+
+        assertCode(() -> service.saveDraft(friend, id, patch("가".repeat(1001), null, null, null)), LetterErrorCode.CONTENT_TOO_LONG);
+        service.saveDraft(friend, id, patch("가".repeat(1000), null, null, null));
+        verify(cipher).encrypt(anyString());
+    }
+
+    @Test
+    void 없는_출발_지역이면_INVALID_REGION() {
+        Long id = draft();
+
+        for (String bad : new String[] {"99999", "abc", ""}) {
+            assertCode(() -> service.saveDraft(friend, id, patch(null, null, null, bad)), LetterErrorCode.INVALID_REGION);
+        }
+        assertThat(column("departure_sigungu_code", id)).isNull();
+    }
+
+    @Test
+    void 봉투_모양이_틀리면_INVALID_ENVELOPE이고_아무것도_저장하지_않는다() {
+        Long id = draft();
+        String other = "letters/" + (id + 1) + "/envelope/a.png";
+        for (String bad : new String[] {other, "letters/" + id + "/photo/a.jpg", "letters/" + id + "/envelope/", "letters/" + id + "/envelope/../x"}) {
+            assertCode(() -> service.saveDraft(friend, id, patch("본문", null, bad, null)), LetterErrorCode.INVALID_ENVELOPE);
+        }
+        assertCode(() -> service.saveDraft(friend, id, patch(null, "a".repeat(31), null, null)), LetterErrorCode.INVALID_ENVELOPE);
+        for (String badDecoration : new String[] {"[1]", "{\"stickers\":\"x\"}", "{\"stickers\":[{\"key\":\"s\"}]}",
+                "{\"stickers\":[{\"key\":\"s\",\"x\":1,\"y\":1,\"scale\":\"big\"}]}"}) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, null, null, json.readTree(badDecoration), null, null)),
+                    LetterErrorCode.INVALID_ENVELOPE);
+        }
+        assertThat(column("envelope::text", id)).doesNotContain("decoration").doesNotContain("envelopeImageKey");
+        verify(cipher, never()).encrypt(anyString());
+    }
+
+    @Test
+    void 사진_위치는_x_y_scale_숫자_객체여야_한다() {
+        Long id = draft();
+        for (String bad : new String[] {"[1]", "{\"x\":1,\"y\":2}", "{\"x\":\"1\",\"y\":2,\"scale\":1}"}) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, json.readTree(bad), null, null, null, null)),
+                    LetterErrorCode.INVALID_PHOTO_LAYOUT);
+        }
+    }
+
+    @Test
+    void 남의_편지는_NOT_LETTER_OWNER_없는_편지는_LETTER_NOT_FOUND() {
+        Long id = draft();
+
+        assertCode(() -> service.saveDraft(owner, id, patch("본문", null, null, null)), LetterErrorCode.NOT_LETTER_OWNER);
+        assertCode(() -> service.saveDraft(friend, id + 999, patch("본문", null, null, null)), LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
+    void 봉인된_편지는_ALREADY_SEALED이고_값_검증보다_먼저다() {
+        Long id = draft();
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", id);
+
+        assertCode(() -> service.saveDraft(friend, id, patch("본문", null, null, null)), LetterErrorCode.ALREADY_SEALED);
+        assertCode(() -> service.saveDraft(friend, id, patch("가".repeat(2000), null, null, null)), LetterErrorCode.ALREADY_SEALED);
+    }
+
+    @Test
+    void 열리는_시각이_지나면_임시_저장도_MAILBOX_CLOSED이고_아무것도_바뀌지_않는다() {
+        Long id = draft();
+
+        when(clock.instant()).thenReturn(OPENS_AT.minusSeconds(1));
+        service.saveDraft(friend, id, patch(null, null, null, "11110")); // 마지막 순간까지는 저장된다
+        when(clock.instant()).thenReturn(OPENS_AT);
+        assertCode(() -> service.saveDraft(friend, id, patch(null, null, null, "11140")), LetterErrorCode.MAILBOX_CLOSED);
+        assertCode(() -> service.saveDraft(friend, id, patch("가".repeat(2000), null, null, null)), LetterErrorCode.MAILBOX_CLOSED); // 값 검증보다 먼저
+
+        assertThat(column("departure_sigungu_code", id)).isEqualTo("11110");
+    }
+
+    @Test
+    void 마일맵이_없는_1대1_편지는_임시_저장_대상이_아니다() {
+        User sender = users.findById(friend).orElseThrow();
+        Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(sender, "혜지", "한마디", null, null, NOW)).getId();
+
+        assertCode(() -> service.saveDraft(friend, distanceLetter, patch("본문", null, null, null)), LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
+    void 아무_칸도_안_보내면_저장된_값은_그대로다() {
+        Long id = draft();
+
+        service.saveDraft(friend, id, patch(null, null, null, null));
+
+        assertThat(column("envelope::text", id)).contains("SOCK");
+    }
+
+    @Test
+    void 봉투_값에_허용되지_않는_문자나_필드가_있으면_INVALID_ENVELOPE() {
+        Long id = draft();
+        String ok = "{\"key\":\"star\",\"x\":1,\"y\":1}";
+        String[] badDecorations = {
+                "{\"stickers\":[{\"key\":\"<script>\",\"x\":1,\"y\":1}]}",
+                "{\"stickers\":[{\"key\":\"a\\u0000b\",\"x\":1,\"y\":1}]}",
+                "{\"stickers\":[{\"key\":\"s\",\"x\":1,\"y\":1,\"onclick\":\"x\"}]}",
+                "{\"stickers\":[{\"key\":\"s\",\"x\":1e999,\"y\":1}]}",
+                "{\"stickers\":[" + (ok + ",").repeat(50) + ok + "]}", // 51개
+                "{\"stickers\":[],\"html\":\"<b>\"}"};
+        for (String bad : badDecorations) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, null, null, json.readTree(bad), null, null)),
+                    LetterErrorCode.INVALID_ENVELOPE);
+        }
+        for (String design : new String[] {"<script>", "a\u0000b", "한글", "a b"}) {
+            assertCode(() -> service.saveDraft(friend, id, patch(null, design, null, null)), LetterErrorCode.INVALID_ENVELOPE);
+        }
+        String prefix = "letters/" + id + "/envelope/";
+        for (String key : new String[] {prefix + "a\u0000.png", prefix + "%2e%2e.png", prefix + "a/b.png", prefix + "a.svg",
+                prefix + "a".repeat(100_000) + ".png"}) {
+            assertCode(() -> service.saveDraft(friend, id, patch(null, null, key, null)), LetterErrorCode.INVALID_ENVELOPE);
+        }
+        assertThat(column("envelope::text", id)).doesNotContain("onclick").doesNotContain("script");
+    }
+
+    @Test
+    void 사진_위치에_다른_칸이나_너무_큰_수가_있으면_거절한다() {
+        Long id = draft();
+        for (String bad : new String[] {"{\"x\":1,\"y\":2,\"scale\":1,\"junk\":\"a\"}", "{\"x\":1e999,\"y\":2,\"scale\":1}",
+                "{\"x\":1,\"y\":2,\"scale\":10000000}"}) {
+            assertCode(() -> service.saveDraft(friend, id, new LetterService.Patch(null, json.readTree(bad), null, null, null, null)),
+                    LetterErrorCode.INVALID_PHOTO_LAYOUT);
+        }
+    }
+
+    @Test
+    void 같은_편지에_동시에_저장해도_서로의_칸을_덮어쓰지_않는다() throws Exception {
+        java.util.Map<String, String> vault = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
+        when(cipher.encrypt(anyString())).thenAnswer(inv -> {
+            String id = "C" + seq.incrementAndGet();
+            vault.put(id, inv.getArgument(0));
+            return "{\"v\":1,\"kid\":\"k\",\"edk\":\"e\",\"iv\":\"i\",\"ct\":\"" + id + "\"}";
+        });
+        when(cipher.decrypt(anyString())).thenAnswer(inv -> vault.get(json.readTree((String) inv.getArgument(0)).get("ct").asString()));
+        Long id = draft();
+        service.saveDraft(friend, id, patch("처음", null, null, null));
+        JsonNode layout = json.readTree("{\"x\":1,\"y\":2,\"scale\":1}");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 15; i++) {
+                int round = i;
+                CountDownLatch go = new CountDownLatch(1);
+                Future<?> a = pool.submit(() -> { go.await(); service.saveDraft(friend, id, patch("본문" + round, null, null, null)); return null; });
+                Future<?> b = pool.submit(() -> { go.await(); service.saveDraft(friend, id, new LetterService.Patch(null, layout, null, null, null, null)); return null; });
+                go.countDown();
+                a.get();
+                b.get();
+                JsonNode data = json.readTree(vault.get(json.readTree(column("letter_data::text", id)).get("ct").asString()));
+                assertThat(data.get("content").asString()).isEqualTo("본문" + round);
+                assertThat(data.has("photoLayout")).as("round " + round).isTrue();
+                jdbc.update("UPDATE letters SET letter_data = NULL WHERE letter_id = ?", id);
+                service.saveDraft(friend, id, patch("초기", null, null, null));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private void assertCode(Runnable action, ErrorCode expected) {

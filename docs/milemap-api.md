@@ -21,7 +21,7 @@
 
 | 이름 | 값 |
 |---|---|
-| 만들기 가능 기간 | 12월 (그 밖에는 `403 SEASON_CLOSED`) |
+| 만들기 가능 기간 | 12/1 00:00 ~ 12/24 23:59:59 KST (그 밖에는 `403 SEASON_CLOSED`) |
 | 열리는 시각 `opens_at` | 12/25 00:00 KST (마일맵을 만들 때 기록) |
 | 시즌 종료 | 다음 해 1/1 00:00 KST (= 12/31 24시) |
 
@@ -92,6 +92,7 @@
 - `milemapId`: 내가 만든 마일맵이 없으면 `null`
 - `draftLetterId`: 쓰던 초안이 있으면 번호, 없으면 `null`
 - `401 NO_SESSION` 처음 온 사람(에러가 아니라 신호로 쓴다)
+- 구현 메모(#39): `milemapId`는 내 PERSONAL 마일맵만 본다(장소 우체통 PLACE는 제외). `hasMailbox`는 `milemapId != null`과 같다. `emailVerified`는 `users.verified_at`. `draftLetterId`는 지금 항상 `null`(`POST /api/letters`가 쓰던 초안을 `200`으로 돌려주므로 따로 줄지 확인 중). 응답은 `Cache-Control: no-store`.
 
 ---
 
@@ -125,7 +126,7 @@
 | 400 | (검증 오류) | 이름이 비었거나 20자 초과 |
 | 400 | `INVALID_LOCATION` | 시군구 코드가 없거나 없는 코드 |
 | 401 | `NO_SESSION` | 세션 없음 |
-| 403 | `SEASON_CLOSED` | 12월이 아님 |
+| 403 | `SEASON_CLOSED` | 만들 수 있는 기간(12/1~12/24)이 아님 |
 | 409 | `MAILBOX_ALREADY_EXISTS` | 이미 내 마일맵이 있음(사용자당 1개) |
 
 ### GET `/api/milemaps/{milemapId}` 마일맵 보기
@@ -158,7 +159,7 @@
 - 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`.
 - 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
 - `404` 없는 마일맵.
-- **[확인]** 쿠키가 없을 때 이 API가 401을 내지 않으려면 `@LoginUser`와 별개로 느슨한 로그인 처리가 필요하다(카일 확인 대기).
+- 구현 메모(#38): 컨트롤러는 `@LoginUser(required = false)`로 받는다. 쿠키가 없으면 세션을 조회하지 않고, 만료·폐기된 쿠키도 `401`이 아니라 친구(`isOwner=false`)로 본다. 핀은 봉인한 순서(`sealed_at`). `departedAt`은 봉인 시각(KST, `+09:00`). `envelopeDesign`·`envelopeImageUrl`은 `letters.envelope`의 `design`·`envelopeImageKey`에서 만들고, 읽기 주소는 presigned GET 10분(`app.s3.read-url-ttl-seconds`). 응답은 `Cache-Control: no-store`.
 
 ### POST `/api/milemaps/sessions` 관리 링크로 주인 세션 받기
 요청: 본문 `{ "token": "..." }` **[결정]** (토큰이 서버 접속 기록에 남지 않게 URL이 아니라 본문으로 받는다. 자동 진입과 붙여넣기가 같은 계약)
@@ -265,6 +266,7 @@
   "envelopeImageKey": "letters/12/envelope/ab12.png" }
 ```
 - 봉인된 편지는 고칠 수 없다(`409 ALREADY_SEALED` **[결정]**).
+- 12/25 0시(마일맵 `opensAt`)가 지나면 임시 저장도 `409 MAILBOX_CLOSED`다. 봉인 때 처음 알게 되지 않도록 프론트가 바로 안내한다. 판정 순서는 봉인됨 → 닫힘 → 값 검증. **[결정]**
 
 ### 사진 올리기 (3단계)
 **[명세] backend#35 반영**
@@ -382,7 +384,7 @@
 ## 5. 아직 확인이 필요한 것
 
 1. ~~`POST /api/milemaps/sessions`의 요청 형식~~ → 본문 `{token}`으로 구현(backend#8).
-2. 「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리) — 카일.
+2. ~~「마일맵 보기」의 느슨한 로그인(쿠키가 없을 때 401 대신 「주인 아님」으로 처리)~~ → `@LoginUser(required = false)`로 구현(backend#38).
 3. 사진 `purpose` 분리와 응답 이름 `photoKey` — backend#35.
 4. `POST /api/letters`가 기존 초안을 돌려줄 때의 응답 코드(`200` 제안).
 5. ~~봉인된 편지 PATCH 에러 코드~~ → 확정(아래).
@@ -395,6 +397,7 @@
 ## 6. 확정된 결정 (참고)
 
 - 봉인된 편지를 PATCH하면 `409 ALREADY_SEALED`. (12/4)
+- 12/25 0시 이후 PATCH는 `409 MAILBOX_CLOSED`. 새 초안 만들기와 같은 규칙. (12/5)
 - 사진 업로드 URL 발급·삭제도 12/25 0시 이후엔 `409 MAILBOX_CLOSED`(임시 저장·새 초안과 같은 규칙). 판정 순서는 봉인됨 → 닫힘. (12/5)
 - 시즌 종료(`CLOSED`) 뒤에도 편지 열기는 허용한다. 새 편지 쓰기만 막는다. 데이터 모델 변경 없음. (12/4)
 

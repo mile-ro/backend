@@ -146,6 +146,19 @@ public class Letter {
         this.updatedAt = now;
     }
 
+    /** 임시 저장. 값이 null인 칸은 그대로 두고, 봉인 전에만 바꿀 수 있다. */
+    public void saveDraft(String envelope, String letterData, String departureSigunguCode, Instant now) {
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (departureSigunguCode != null && !SIGUNGU_CODE.matcher(departureSigunguCode).matches()) {
+            throw new LetterException(INVALID_SIGUNGU_CODE);
+        }
+        if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
+        if (envelope != null) this.envelope = envelope;
+        if (letterData != null) this.letterData = letterData;
+        if (departureSigunguCode != null) this.departureSigunguCode = departureSigunguCode;
+        this.updatedAt = now;
+    }
+
     public void seal(String shareTokenHash, Instant now) {
         if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
         if (shareTokenHash == null || shareTokenHash.isBlank()) throw new LetterException(SHARE_TOKEN_HASH_REQUIRED);
