@@ -132,11 +132,64 @@ class LetterControllerTest {
         assertThat(post("/api/letters/12/nickname", null)).hasStatus(403);
     }
 
+    private MvcTestResult patch(String uri, String body) {
+        var req = mvc.patch().uri(uri).cookie(new Cookie(SessionCookies.NAME, "good"));
+        return (body == null ? req : req.contentType(MediaType.APPLICATION_JSON).content(body)).exchange();
+    }
+
+    @Test
+    void 임시_저장은_204이고_보낸_칸만_서비스로_넘긴다() {
+        MvcTestResult result = patch("/api/letters/12", """
+                {"content":"본문","photoLayout":{"x":0.1,"y":0.2,"scale":1},"envelopeDesign":"SOCK",
+                 "envelopeDecoration":{"stickers":[]},"envelopeImageKey":"letters/12/envelope/a.png","sigunguCode":"11110"}""");
+
+        assertThat(result).hasStatus(204);
+        var captor = org.mockito.ArgumentCaptor.forClass(LetterService.Patch.class);
+        org.mockito.Mockito.verify(letterService).saveDraft(org.mockito.ArgumentMatchers.eq(42L),
+                org.mockito.ArgumentMatchers.eq(12L), captor.capture());
+        LetterService.Patch p = captor.getValue();
+        assertThat(p.content()).isEqualTo("본문");
+        assertThat(p.envelopeDesign()).isEqualTo("SOCK");
+        assertThat(p.envelopeImageKey()).isEqualTo("letters/12/envelope/a.png");
+        assertThat(p.sigunguCode()).isEqualTo("11110");
+        assertThat(p.photoLayout().get("scale").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void 일부_칸만_보내면_나머지는_null이고_JSON_null도_안_보낸_것으로_본다() {
+        assertThat(patch("/api/letters/12", "{\"content\":\"본문\",\"envelopeDecoration\":null}")).hasStatus(204);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(LetterService.Patch.class);
+        org.mockito.Mockito.verify(letterService).saveDraft(org.mockito.ArgumentMatchers.eq(42L),
+                org.mockito.ArgumentMatchers.eq(12L), captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new LetterService.Patch("본문", null, null, null, null, null));
+    }
+
+    @Test
+    void 본문_없는_PATCH도_204() {
+        assertThat(patch("/api/letters/12", null)).hasStatus(204);
+    }
+
+    @Test
+    void 임시_저장_에러는_명세의_상태와_코드로_내려간다() {
+        record Case(Long id, LetterErrorCode code, int status) {}
+        for (Case c : new Case[] {new Case(1L, LetterErrorCode.CONTENT_TOO_LONG, 400), new Case(2L, LetterErrorCode.INVALID_REGION, 400),
+                new Case(3L, LetterErrorCode.INVALID_ENVELOPE, 400), new Case(4L, LetterErrorCode.NOT_LETTER_OWNER, 403),
+                new Case(5L, LetterErrorCode.LETTER_NOT_FOUND, 404), new Case(6L, LetterErrorCode.ALREADY_SEALED, 409)}) {
+            org.mockito.BDDMockito.willThrow(new LetterException(c.code())).given(letterService)
+                    .saveDraft(org.mockito.ArgumentMatchers.eq(42L), org.mockito.ArgumentMatchers.eq(c.id()), any());
+
+            assertThat(patch("/api/letters/" + c.id(), "{}")).hasStatus(c.status())
+                    .bodyJson().extractingPath("$.code").isEqualTo(c.code().name());
+        }
+    }
+
     @Test
     void 두_API_모두_세션이_없으면_401() {
         given(sessionService.authenticate(isNull())).willThrow(new SessionException(SessionErrorCode.NO_SESSION));
 
         assertThat(mvc.post().uri("/api/letters").exchange()).hasStatus(401);
         assertThat(mvc.post().uri("/api/letters/12/nickname").exchange()).hasStatus(401);
+        assertThat(mvc.patch().uri("/api/letters/12").exchange()).hasStatus(401);
     }
 }

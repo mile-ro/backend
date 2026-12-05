@@ -10,6 +10,8 @@ import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.sigungu.SigunguCatalog;
+import com.example.demo.sigungu.exception.SigunguException;
 import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,9 +35,12 @@ public class LetterService {
     private final LetterDataCipher cipher;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final SigunguCatalog sigungus;
     private final Clock clock;
 
     private static final int MAX_DECORATION_CHARS = 16_384;
+    private static final int MAX_CONTENT_CHARS = 1_000;
+    private static final int MAX_DESIGN_CHARS = 30;
     private static final String ONE_DRAFT_INDEX = "letters_one_draft_per_map_uq";
 
     public record Draft(Long letterId, String senderNickname, boolean created) {}
@@ -75,6 +80,92 @@ public class LetterService {
                 users.getReferenceById(userId), nickname(map, null), map,
                 envelope(design, decoration), encryptedContent(content), now));
         return new Draft(letter.getId(), letter.getSenderNickname(), true);
+    }
+
+    /** PATCH 본문. 보낸 칸(null이 아닌 칸)만 바뀐다. */
+    public record Patch(String content, JsonNode photoLayout, String envelopeDesign,
+                        JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode) {
+        public Patch { // JSON null은 NullNode로 들어오므로 「안 보냄」과 같게 본다
+            if (photoLayout != null && photoLayout.isNull()) photoLayout = null;
+            if (envelopeDecoration != null && envelopeDecoration.isNull()) envelopeDecoration = null;
+        }
+    }
+
+    /**
+     * 편지 임시 저장. 본문·사진 위치는 letter_data(암호화)에 병합하고, 봉투와 출발 지역은 평문 칸에 쓴다.
+     * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 값 검증(400). 검증에 걸리면 아무것도 저장하지 않는다.
+     */
+    @Transactional
+    public void saveDraft(Long userId, Long letterId, Patch p) {
+        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
+        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지는 이 API 대상이 아니다
+        if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+
+        validate(letterId, p);
+        letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),
+                p.sigunguCode(), clock.instant());
+    }
+
+    private void validate(Long letterId, Patch p) {
+        if (p.content() != null && p.content().length() > MAX_CONTENT_CHARS) throw new LetterException(CONTENT_TOO_LONG);
+        if (p.sigunguCode() != null) {
+            try {
+                sigungus.find(p.sigunguCode());
+            } catch (SigunguException e) {
+                throw new LetterException(INVALID_REGION);
+            }
+        }
+        if (p.envelopeDesign() != null && (p.envelopeDesign().isBlank() || p.envelopeDesign().length() > MAX_DESIGN_CHARS)) {
+            throw new LetterException(INVALID_ENVELOPE);
+        }
+        validateStickers(p.envelopeDecoration());
+        String prefix = "letters/" + letterId + "/envelope/";
+        String key = p.envelopeImageKey();
+        if (key != null && (!key.startsWith(prefix) || key.length() == prefix.length() || key.contains(".."))) {
+            throw new LetterException(INVALID_ENVELOPE);
+        }
+        JsonNode l = p.photoLayout();
+        if (l != null && !(l.isObject() && l.path("x").isNumber() && l.path("y").isNumber() && l.path("scale").isNumber())) {
+            throw new LetterException(INVALID_PHOTO_LAYOUT);
+        }
+    }
+
+    /** 꾸미기는 {"stickers":[{key,x,y,scale?,rotation?}]} 모양이어야 한다. 크기 제한은 만들 때와 같다. */
+    private static void validateStickers(JsonNode decoration) {
+        if (decoration == null) return;
+        if (!decoration.isObject() || decoration.toString().length() > MAX_DECORATION_CHARS) {
+            throw new LetterException(INVALID_ENVELOPE);
+        }
+        JsonNode stickers = decoration.path("stickers");
+        if (stickers.isMissingNode()) return;
+        if (!stickers.isArray()) throw new LetterException(INVALID_ENVELOPE);
+        for (JsonNode s : stickers) {
+            boolean ok = s.isObject() && s.path("key").isString() && !s.path("key").asString().isBlank()
+                    && s.path("x").isNumber() && s.path("y").isNumber()
+                    && (!s.has("scale") || s.get("scale").isNumber())
+                    && (!s.has("rotation") || s.get("rotation").isNumber());
+            if (!ok) throw new LetterException(INVALID_ENVELOPE);
+        }
+    }
+
+    /** 보낸 봉투 칸만 덮어쓴 새 값. 보낸 칸이 없으면 null(= 그대로 둠). */
+    private String mergeEnvelope(String current, Patch p) {
+        if (p.envelopeDesign() == null && p.envelopeDecoration() == null && p.envelopeImageKey() == null) return null;
+        ObjectNode node = current == null ? json.createObjectNode() : (ObjectNode) json.readTree(current);
+        if (p.envelopeDesign() != null) node.put("design", p.envelopeDesign());
+        if (p.envelopeDecoration() != null) node.set("decoration", p.envelopeDecoration());
+        if (p.envelopeImageKey() != null) node.put("envelopeImageKey", p.envelopeImageKey());
+        return node.toString();
+    }
+
+    /** 복호화한 letter_data에 보낸 칸만 덮어쓰고 다시 암호화한다. 보낸 칸이 없으면 null(= 그대로 둠). */
+    private String mergeData(String stored, Patch p) {
+        if (p.content() == null && p.photoLayout() == null) return null;
+        ObjectNode data = stored == null ? json.createObjectNode() : (ObjectNode) json.readTree(cipher.decrypt(stored));
+        if (p.content() != null) data.put("content", p.content());
+        if (p.photoLayout() != null) data.set("photoLayout", p.photoLayout());
+        return cipher.encrypt(data.toString());
     }
 
     @Transactional
