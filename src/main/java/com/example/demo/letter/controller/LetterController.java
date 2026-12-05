@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,6 +38,15 @@ public class LetterController {
                 userId, r.milemapId(), r.envelopeDesign(), r.envelopeDecoration(), r.content());
         return ResponseEntity.status(draft.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(new DraftResponse(draft.letterId(), draft.senderNickname()));
+    }
+
+    /** 편지 임시 저장. 보낸 칸만 바뀌고 응답은 204. */
+    @PatchMapping("/{letterId}")
+    public ResponseEntity<Void> save(@LoginUser Long userId, @PathVariable Long letterId,
+                                     @RequestBody(required = false) LetterService.Patch patch) {
+        letterService.saveDraft(userId, letterId,
+                patch != null ? patch : new LetterService.Patch(null, null, null, null, null, null));
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{letterId}/nickname")
