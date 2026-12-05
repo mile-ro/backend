@@ -1,0 +1,101 @@
+package com.example.demo.milemap.service;
+
+import static com.example.demo.milemap.exception.MileMapErrorCode.MAILBOX_NOT_FOUND;
+
+import com.example.demo.letter.domain.Letter;
+import com.example.demo.letter.domain.LetterStatus;
+import com.example.demo.letter.repository.LetterRepository;
+import com.example.demo.milemap.domain.MileMap;
+import com.example.demo.milemap.domain.MileMapStatus;
+import com.example.demo.milemap.exception.MileMapException;
+import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.photo.PhotoReadUrls;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/** GET /api/milemaps/{id}. 주인과 친구가 같은 주소로 보고, 주인일 때만 더 많이 보인다. */
+@Service
+@RequiredArgsConstructor
+public class MileMapViewService {
+
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+    private final MileMapRepository mileMaps;
+    private final LetterRepository letters;
+    private final PhotoReadUrls photoReadUrls;
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
+                      String departureSigunguCode, OffsetDateTime departedAt) {}
+
+    public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
+                       String ownerSigunguCode, List<Pin> pins, boolean isOwner) {}
+
+    /**
+     * @param viewerUserId 쿠키로 찾은 사용자 번호. 쿠키가 없거나 만료면 null(친구로 본다).
+     */
+    @Transactional(readOnly = true)
+    public View view(String milemapId, Long viewerUserId) {
+        MileMap map = mileMaps.findByPublicId(parseUuid(milemapId))
+                .orElseThrow(() -> new MileMapException(MAILBOX_NOT_FOUND));
+        // getOwner().getId()는 지연 로딩 프록시에서도 users를 다시 조회하지 않는다.
+        boolean isOwner = viewerUserId != null && viewerUserId.equals(map.getOwner().getId());
+
+        List<Letter> counted = letters.findByMileMap_IdAndStatusAndHiddenAtIsNullOrderBySealedAtAscIdAsc(
+                map.getId(), LetterStatus.SEALED);
+        int opened = (int) counted.stream().filter(l -> l.getFirstOpenedAt() != null).count();
+        Instant now = clock.instant();
+        MileMapStatus status = MileMapStatus.of(now, map.getOpensAt(), counted.size(), opened);
+
+        List<Pin> pins = counted.stream().map(l -> toPin(l, isOwner)).toList();
+        return new View(map.getPublicId(), map.getName(), status, counted.size(),
+                map.getHomeSigunguCode(), pins, isOwner);
+    }
+
+    /** 친구에게는 편지 번호를 주지 않는다(편지 열기는 주인만). 나머지는 지도에 보이는 평문 정보. */
+    private Pin toPin(Letter letter, boolean isOwner) {
+        JsonNode envelope = parseEnvelope(letter.getEnvelope());
+        return new Pin(
+                isOwner ? letter.getId() : null,
+                letter.getSenderNickname(),
+                textOrNull(envelope, "design"),
+                photoReadUrls.urlOrNull(textOrNull(envelope, "envelopeImageKey")),
+                letter.getDepartureSigunguCode(),
+                letter.getSealedAt().atZone(KST).toOffsetDateTime());
+    }
+
+    private JsonNode parseEnvelope(String envelope) {
+        if (envelope == null) return null;
+        try {
+            return json.readTree(envelope);
+        } catch (JacksonException e) {
+            return null; // 봉투 JSON이 깨져도 핀은 보여 준다(모양만 기본값)
+        }
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null) return null;
+        JsonNode value = node.get(field);
+        return value != null && value.isString() ? value.asString() : null;
+    }
+
+    /** UUID 모양이 아니어도 404. 다른 마일맵 API와 같은 규칙. */
+    private static UUID parseUuid(String milemapId) {
+        try {
+            return UUID.fromString(milemapId);
+        } catch (IllegalArgumentException e) {
+            throw new MileMapException(MAILBOX_NOT_FOUND);
+        }
+    }
+}

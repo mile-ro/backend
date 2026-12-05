@@ -1,6 +1,8 @@
 package com.example.demo.global.auth;
 
 import com.example.demo.session.controller.SessionCookies;
+import com.example.demo.session.exception.SessionErrorCode;
+import com.example.demo.session.exception.SessionException;
 import com.example.demo.session.service.SessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,17 @@ public class LoginUserArgumentResolver implements HandlerMethodArgumentResolver 
             throw new IllegalStateException("@LoginUser는 Long에만 쓸 수 있습니다: " + parameter);
         }
         HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
-        return sessionService.authenticate(sessionCookies.read(request));
+        String rawToken = sessionCookies.read(request);
+        if (parameter.getParameterAnnotation(LoginUser.class).required()) {
+            return sessionService.authenticate(rawToken);
+        }
+        // 선택 인증: 쿠키가 없으면 DB를 조회하지 않고, 만료·폐기된 쿠키면 401 대신 「로그인 안 한 사람」(null)으로 본다.
+        if (rawToken == null) return null;
+        try {
+            return sessionService.authenticate(rawToken);
+        } catch (SessionException e) {
+            if (e.getErrorCode() != SessionErrorCode.NO_SESSION) throw e;
+            return null;
+        }
     }
 }
