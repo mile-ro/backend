@@ -2,10 +2,12 @@ package com.example.demo.letter.controller;
 
 import com.example.demo.global.auth.LoginUser;
 import com.example.demo.letter.service.LetterService;
+import com.example.demo.letter.service.LetterViewService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 public class LetterController {
 
     private final LetterService letterService;
+    private final LetterViewService letterViewService;
 
     public record CreateRequest(String milemapId, @Size(max = 30) String envelopeDesign,
                                 JsonNode envelopeDecoration, @Size(max = 1000) String content) {}
@@ -38,6 +41,12 @@ public class LetterController {
                 userId, r.milemapId(), r.envelopeDesign(), r.envelopeDecoration(), r.content());
         return ResponseEntity.status(draft.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(new DraftResponse(draft.letterId(), draft.senderNickname()));
+    }
+
+    /** 편지 하나 보기. 쓰던 편지 불러오기와 봉인 확인 요약. */
+    @GetMapping("/{letterId}")
+    public LetterViewService.View get(@LoginUser Long userId, @PathVariable Long letterId) {
+        return letterViewService.view(userId, letterId);
     }
 
     /** 편지 임시 저장. 보낸 칸만 바뀌고 응답은 204. */
