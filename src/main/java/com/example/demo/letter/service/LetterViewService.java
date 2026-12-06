@@ -12,6 +12,8 @@ import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.photo.PhotoReadUrls;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,11 +32,13 @@ public class LetterViewService {
     private final ObjectMapper json;
     private final Clock clock;
 
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul"); // 명세: 모든 시각은 KST 오프셋(+09:00) 포함
+
     public record Photo(String url, JsonNode layout) {}
 
     public record View(Long letterId, String senderNickname, String envelopeDesign, JsonNode envelopeDecoration,
                        String envelopeImageUrl, String content, Photo photo, String departureSigunguCode,
-                       LetterStatus status, Instant sealedAt) {}
+                       LetterStatus status, OffsetDateTime sealedAt) {}
 
     /**
      * 쓴 사람은 언제나 본문·사진까지 본다. 받는 사람은 도착한 뒤에만 본문·사진을 보고, 도착 전엔 그 칸이 null이다.
@@ -62,7 +66,8 @@ public class LetterViewService {
         return new View(letter.getId(), letter.getSenderNickname(),
                 text(envelope, "design"), envelope == null ? null : envelope.get("decoration"),
                 photoUrls.urlOrNull(text(envelope, "envelopeImageKey")), content, photo,
-                letter.getDepartureSigunguCode(), letter.getStatus(), letter.getSealedAt());
+                letter.getDepartureSigunguCode(), letter.getStatus(),
+                letter.getSealedAt() == null ? null : letter.getSealedAt().atZone(KST).toOffsetDateTime());
     }
 
     private boolean isRecipient(Letter letter, Long userId) {

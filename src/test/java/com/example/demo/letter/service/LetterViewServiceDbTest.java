@@ -21,6 +21,7 @@ import com.example.demo.user.domain.User;
 import com.example.demo.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +96,7 @@ class LetterViewServiceDbTest {
     }
 
     private void sealAndDeliver() {
-        letter.seal("b".repeat(64), NOW);
+        letter.sealMailbox(NOW);
         letters.save(letter);
         deliveries.save(Delivery.create(letter, owner, "11440", OPENS_AT, NOW));
     }
@@ -111,6 +112,17 @@ class LetterViewServiceDbTest {
         assertThat(v.photo().url()).isEqualTo("https://signed/letters/1/photo/a.jpg");
         assertThat(v.departureSigunguCode()).isEqualTo("11110");
         assertThat(v.status().name()).isEqualTo("DRAFT");
+        assertThat(v.sealedAt()).isNull();
+    }
+
+    @Test
+    void 봉인_시각은_KST_오프셋으로_나간다() {
+        sealAndDeliver();
+
+        OffsetDateTime sealedAt = service.view(sender.getId(), letter.getId()).sealedAt();
+
+        assertThat(sealedAt.toInstant()).isEqualTo(NOW);
+        assertThat(sealedAt.getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
     }
 
     @Test
