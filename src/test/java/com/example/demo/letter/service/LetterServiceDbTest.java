@@ -82,6 +82,7 @@ class LetterServiceDbTest {
     @Autowired JsonMapper json;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
+    @MockitoBean com.example.demo.photo.PhotoStorage photoStorage;
 
     private Long owner;
     private Long friend;
@@ -401,6 +402,52 @@ class LetterServiceDbTest {
 
     private String column(String col, Long id) {
         return jdbc.queryForObject("SELECT " + col + " FROM letters WHERE letter_id = ?", String.class, id);
+    }
+
+    private static final String KEY_UUID = "123e4567-e89b-12d3-a456-426614174000";
+
+    private LetterService.Patch photoPatch(String key) {
+        return new LetterService.Patch(null, null, null, null, null, null, key);
+    }
+
+    @Test
+    void 내_편지_폴더의_사진_key는_S3_확인_뒤_letter_data에_들어간다() {
+        Long id = draft();
+        String key = "letters/" + id + "/photo/" + KEY_UUID + ".jpg";
+
+        service.saveDraft(friend, id, photoPatch(key));
+
+        verify(photoStorage).confirm(key);
+        ArgumentCaptor<String> plain = ArgumentCaptor.forClass(String.class);
+        verify(cipher).encrypt(plain.capture());
+        assertThat(json.readTree(plain.getValue()).get("photoKey").asString()).isEqualTo(key);
+    }
+
+    @Test
+    void 남의_편지_폴더나_엉뚱한_key는_INVALID_PHOTO_KEY이고_S3를_부르지_않는다() {
+        Long id = draft();
+
+        assertCode(() -> service.saveDraft(friend, id, photoPatch("letters/" + (id + 1) + "/photo/" + KEY_UUID + ".jpg")),
+                com.example.demo.photo.exception.PhotoErrorCode.INVALID_PHOTO_KEY);
+        assertCode(() -> service.saveDraft(friend, id, photoPatch("letters/" + id + "/envelope/" + KEY_UUID + ".png")),
+                com.example.demo.photo.exception.PhotoErrorCode.INVALID_PHOTO_KEY);
+        assertCode(() -> service.saveDraft(friend, id, photoPatch("../etc/passwd")),
+                com.example.demo.photo.exception.PhotoErrorCode.INVALID_PHOTO_KEY);
+
+        verify(photoStorage, never()).confirm(anyString());
+        verify(cipher, never()).encrypt(anyString());
+    }
+
+    @Test
+    void 올라가지_않은_사진은_PHOTO_NOT_UPLOADED이고_아무것도_저장되지_않는다() {
+        Long id = draft();
+        String key = "letters/" + id + "/photo/" + KEY_UUID + ".jpg";
+        when(photoStorage.confirm(key)).thenThrow(new com.example.demo.photo.exception.PhotoException(
+                com.example.demo.photo.exception.PhotoErrorCode.PHOTO_NOT_UPLOADED));
+
+        assertCode(() -> service.saveDraft(friend, id, photoPatch(key)), com.example.demo.photo.exception.PhotoErrorCode.PHOTO_NOT_UPLOADED);
+
+        assertThat(column("letter_data::text", id)).isNull();
     }
 
     @Test

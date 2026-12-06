@@ -12,6 +12,9 @@ import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.photo.PhotoStorage;
+import com.example.demo.photo.exception.PhotoErrorCode;
+import com.example.demo.photo.exception.PhotoException;
 import com.example.demo.sigungu.SigunguCatalog;
 import com.example.demo.sigungu.exception.SigunguException;
 import com.example.demo.user.repository.UserRepository;
@@ -42,6 +45,7 @@ public class LetterService {
     private final SigunguCatalog sigungus;
     private final Clock clock;
     private final DeliveryRepository deliveries;
+    private final PhotoStorage photoStorage;
 
     private static final int MAX_DECORATION_CHARS = 16_384;
     private static final int MAX_CONTENT_CHARS = 1_000;
@@ -93,7 +97,12 @@ public class LetterService {
 
     /** PATCH 본문. 보낸 칸(null이 아닌 칸)만 바뀐다. */
     public record Patch(String content, JsonNode photoLayout, String envelopeDesign,
-                        JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode) {
+                        JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey) {
+        public Patch(String content, JsonNode photoLayout, String envelopeDesign,
+                     JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode) {
+            this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, null);
+        }
+
         public Patch { // JSON null은 NullNode로 들어오므로 「안 보냄」과 같게 본다
             if (photoLayout != null && photoLayout.isNull()) photoLayout = null;
             if (envelopeDecoration != null && envelopeDecoration.isNull()) envelopeDecoration = null;
@@ -160,6 +169,15 @@ public class LetterService {
             throw new LetterException(INVALID_ENVELOPE);
         }
         validatePhotoLayout(p.photoLayout());
+        validatePhotoKey(letterId, p.photoKey());
+    }
+
+    /** 사진 key는 이 편지의 사진 폴더 것만 받고(남의 사진 붙이기 차단), 실제로 올라가 있는지 S3에서 확인한다(없으면 404 PHOTO_NOT_UPLOADED). */
+    private void validatePhotoKey(Long letterId, String key) {
+        if (key == null) return;
+        PhotoStorage.validateKey(key);
+        if (!key.startsWith("letters/" + letterId + "/photo/")) throw new PhotoException(PhotoErrorCode.INVALID_PHOTO_KEY);
+        photoStorage.confirm(key);
     }
 
     /** 사진 위치는 {x,y,scale}만, 모두 유한한 숫자여야 한다. 다른 칸은 받지 않는다. */
@@ -208,10 +226,11 @@ public class LetterService {
 
     /** 복호화한 letter_data에 보낸 칸만 덮어쓰고 다시 암호화한다. 보낸 칸이 없으면 null(= 그대로 둠). */
     private String mergeData(String stored, Patch p) {
-        if (p.content() == null && p.photoLayout() == null) return null;
+        if (p.content() == null && p.photoLayout() == null && p.photoKey() == null) return null;
         ObjectNode data = stored == null ? json.createObjectNode() : (ObjectNode) json.readTree(cipher.decrypt(stored));
         if (p.content() != null) data.put("content", p.content());
         if (p.photoLayout() != null) data.set("photoLayout", p.photoLayout());
+        if (p.photoKey() != null) data.put("photoKey", p.photoKey());
         return cipher.encrypt(data.toString());
     }
 
