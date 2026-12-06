@@ -75,6 +75,8 @@
 
 ---
 
+> **Swagger**: 화면 흐름 순서로 정리한 명세가 `/swagger-ui/index.html`에 있다(기본은 꺼져 있고 `SWAGGER_ENABLED=true`로 켠다. 운영에서는 켜지 않는다). 새 API를 만들면 `OpenApiConfig`의 `SPECS`에 화면·요약·에러 표를 한 줄 추가한다.
+
 ## 1. 세션
 
 ### POST `/api/sessions`
@@ -283,12 +285,12 @@
    - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
    - 주소는 **60초** 유효, 최대 **5MB**.
 2. `PUT {uploadUrl}`: S3에 파일을 직접 올린다(우리 서버를 거치지 않는다).
-3. 본문 사진이면 `PUT /api/letters/{letterId}/photo`
+3. 본문 사진이면 위 PATCH(`PATCH /api/letters/{letterId}`)로 `photoKey`와 `photoLayout`을 보낸다.
    ```json
-   { "photoKey": "letters/12/photo/uuid.jpg", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } }
+   { "photoKey": "letters/12/photo/uuid.jpg", "photoLayout": { "x": 0.1, "y": 0.2, "scale": 1.2 } }
    ```
-   응답 `204`. 사진 키와 위치·확대는 `letter_data`(암호화)에 저장한다 **[결정 F7]**.
-   누끼면 3단계 대신 위 PATCH의 `envelopeImageKey`로 묶는다.
+   응답 `204`. `photoKey`는 `letters/{letterId}/photo/`로 시작해야 하고(`400 INVALID_PHOTO_KEY`), S3에 실제로 올라가 있어야 한다(`404 PHOTO_NOT_UPLOADED`). 사진 키와 위치·확대는 `letter_data`(암호화)에 저장한다 **[결정 F7]**.
+   누끼면 3단계 대신 같은 PATCH의 `envelopeImageKey`로 묶는다.
 
 `DELETE /api/letters/{letterId}/photo` → `204` 사진 빼기.
 
