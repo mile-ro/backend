@@ -1,0 +1,87 @@
+# dev에 머지되면: 이미지 빌드 → ECR push → 개발 EC2에서 롤링 배포 (infra 레포 deploy.sh)
+# AWS 권한은 액세스 키 없이 OIDC로 받는다 (GitHub가 준 임시 토큰으로 IAM 역할을 잠깐 빌림)
+#
+# 레포 변수 (Settings → Secrets and variables → Actions → Variables)
+#   AWS_REGION          ap-northeast-2
+#   AWS_DEPLOY_ROLE_ARN GitHub Actions가 빌릴 IAM 역할
+#   ECR_REPOSITORY      hanmadi-backend
+#   DEV_INSTANCE_ID     개발 EC2 인스턴스 ID
+#   DEV_INFRA_DIR       개발 EC2 안 infra 레포 위치
+name: deploy-dev
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# 같은 서버에 배포가 겹치지 않게 한 번에 하나만. 뒤에 온 것은 앞의 것이 끝날 때까지 기다린다
+concurrency:
+  group: deploy-dev-backend
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC 토큰 받기
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: AWS 역할 빌리기
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: ECR 로그인
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: 이미지 빌드·push (태그 = 커밋 앞 7자리)
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          TAG=${GITHUB_SHA::7}
+          # ECR은 태그를 덮어쓸 수 없다(IMMUTABLE). 같은 커밋으로 다시 돌리면(Re-run, workflow_dispatch)
+          # 이미 올라간 이미지를 그대로 배포한다. 확인이 실패하면 0으로 보고 기존처럼 빌드한다
+          FOUND=$(aws ecr batch-get-image --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" \
+            --query 'length(images)' --output text 2>/dev/null || echo 0)
+          if [ "$FOUND" -gt 0 ]; then
+            echo "이미 있는 태그($TAG)라 build·push 건너뜀"
+          else
+            docker build -t "$REGISTRY/$REPOSITORY:$TAG" .
+            docker push "$REGISTRY/$REPOSITORY:$TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: 개발 EC2에 롤링 배포 (SSM)
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+          INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
+          INFRA_DIR: ${{ vars.DEV_INFRA_DIR }}
+        run: |
+          # SSM은 root로 돌아서 infra 폴더 주인(ubuntu)으로 실행한다. root면 git pull이 막히고, -H가 없으면 docker login이 /root에 쓰려다 실패할 수 있다
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy backend $TAG" \
+            --parameters "commands=[\"sudo -H -u ubuntu $INFRA_DIR/deploy.sh backend $TAG\"],executionTimeout=[\"900\"]" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $CMD_ID"
+
+          # 끝날 때까지 5초마다 확인 (aws ssm wait는 100초에 포기해서 직접 기다린다)
+          sleep 3
+          for _ in $(seq 1 180); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case $STATUS in Pending|InProgress|Delayed) sleep 5 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          echo "status: $STATUS"
+          [ "$STATUS" = Success ]
