@@ -111,8 +111,10 @@ class LetterOpenServiceDbTest {
         assertThat(o.senderNickname()).isEqualTo("커비");
         assertThat(o.arrivalSigunguCode()).isEqualTo("11440");
         assertThat(o.departureSigunguCode()).isEqualTo("11110");
-        assertThat(o.arrivedAt()).isEqualTo(OPENS_AT);
-        assertThat(o.departedAt()).isEqualTo(NOW);
+        assertThat(o.arrivedAt().toInstant()).isEqualTo(OPENS_AT);
+        assertThat(o.departedAt().toInstant()).isEqualTo(NOW);
+        assertThat(o.arrivedAt().toString()).isEqualTo("2026-12-25T00:00+09:00"); // KST 오프셋으로 나간다
+        assertThat(o.departedAt().getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
         assertThat(firstOpenedAt()).isEqualTo(OPENS_AT);
     }
 
