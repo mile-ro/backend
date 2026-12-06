@@ -4,6 +4,8 @@ import com.example.demo.global.auth.LoginUser;
 import com.example.demo.session.controller.SessionCookies;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -241,12 +243,27 @@ public class OpenApiConfig {
     /** 컨트롤러가 만든 문서에 화면 태그·요약·에러 표·인증 표시를 입힌다. */
     @Bean
     OpenApiCustomizer screenFlowCustomizer() {
-        return openApi -> openApi.getPaths().forEach((path, item) ->
-                item.readOperationsMap().forEach((method, op) -> {
-                    Spec spec = SPECS.get(method + " " + path);
-                    if (spec == null) return; // 문서에 없는 주소(예: actuator)는 그대로 둔다
-                    apply(op, spec);
-                }));
+        return openApi -> {
+            openApi.getPaths().forEach((path, item) ->
+                    item.readOperationsMap().forEach((method, op) -> {
+                        Spec spec = SPECS.get(method + " " + path);
+                        if (spec == null) return; // 문서에 없는 주소(예: actuator)는 그대로 둔다
+                        apply(op, spec);
+                    }));
+            sortByFlow(openApi.getPaths());
+        };
+    }
+
+    /** 한 화면 안에서도 흐름 순서(SPECS에 적은 순서)로 보이게 경로를 다시 줄 세운다. 목록에 없는 경로는 뒤에 둔다. */
+    private static void sortByFlow(Paths paths) {
+        Map<String, PathItem> sorted = new LinkedHashMap<>();
+        SPECS.keySet().forEach(key -> {
+            String path = key.substring(key.indexOf(' ') + 1);
+            if (paths.containsKey(path)) sorted.putIfAbsent(path, paths.get(path));
+        });
+        paths.forEach(sorted::putIfAbsent);
+        paths.clear();
+        paths.putAll(sorted);
     }
 
     private static void apply(Operation op, Spec spec) {

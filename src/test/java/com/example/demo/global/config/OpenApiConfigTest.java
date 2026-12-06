@@ -56,6 +56,16 @@ class OpenApiConfigTest {
     }
 
     @Test
+    void 경로가_흐름_순서로_나온다() {
+        List<String> paths = new ArrayList<>();
+        docs().get("paths").properties().forEach(p -> paths.add(p.getKey()));
+
+        assertThat(paths.indexOf("/api/sessions")).isLessThan(paths.indexOf("/api/milemaps"));
+        assertThat(paths.indexOf("/api/letters")).isLessThan(paths.indexOf("/api/letters/{letterId}"));
+        assertThat(paths.indexOf("/api/letters/{letterId}/seal")).isLessThan(paths.indexOf("/api/letters/{letterId}/open"));
+    }
+
+    @Test
     void 한_API가_쓰이는_모든_화면_아래에_나온다() {
         List<String> tags = new ArrayList<>();
         docs().at("/paths/~1api~1letters~1{letterId}/patch/tags").forEach(t -> tags.add(t.asString()));
