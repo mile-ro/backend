@@ -10,6 +10,8 @@ import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.photo.PhotoReadUrls;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,11 +29,14 @@ public class LetterOpenService {
     private final ObjectMapper json;
     private final Clock clock;
 
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul"); // 명세: 모든 시각은 KST 오프셋(+09:00) 포함
+
     public record Photo(String url, JsonNode layout) {}
 
     public record Opened(String senderNickname, String recipientName, String envelopeDesign, JsonNode envelopeDecoration,
                          String envelopeImageUrl, String content, String hanmadi, Photo photo,
-                         String departureSigunguCode, String arrivalSigunguCode, Instant departedAt, Instant arrivedAt) {}
+                         String departureSigunguCode, String arrivalSigunguCode, OffsetDateTime departedAt,
+                         OffsetDateTime arrivedAt) {}
 
     /** 판정 순서: 없는 편지·배송(404) → 받는 사람 아님(403) → 도착 전(409). 처음 열 때만 first_opened_at을 남긴다. */
     @Transactional
@@ -51,7 +56,8 @@ public class LetterOpenService {
         return new Opened(letter.getSenderNickname(), letter.getMileMap().getName(),
                 text(envelope, "design"), envelope == null ? null : envelope.get("decoration"),
                 photoUrls.urlOrNull(text(envelope, "envelopeImageKey")), text(data, "content"), null, photo,
-                letter.getDepartureSigunguCode(), d.getArrivalSigunguCode(), letter.getSealedAt(), d.getArrivedAt());
+                letter.getDepartureSigunguCode(), d.getArrivalSigunguCode(),
+                letter.getSealedAt().atZone(KST).toOffsetDateTime(), d.getArrivedAt().atZone(KST).toOffsetDateTime());
     }
 
     private static String text(JsonNode node, String field) {
