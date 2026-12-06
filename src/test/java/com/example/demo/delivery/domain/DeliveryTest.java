@@ -26,7 +26,7 @@ class DeliveryTest {
 
     private static Letter sealedLetter() {
         Letter letter = Letter.create(SENDER, "민수", "잘 지내?", null, "11110", LETTER_CREATED_AT);
-        letter.seal(VALID_HASH, SEALED_AT);
+        letter.sealDistance(VALID_HASH, SEALED_AT);
         return letter;
     }
 

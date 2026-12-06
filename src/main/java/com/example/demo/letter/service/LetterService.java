@@ -2,6 +2,8 @@ package com.example.demo.letter.service;
 
 import static com.example.demo.letter.exception.LetterErrorCode.*;
 
+import com.example.demo.delivery.domain.Delivery;
+import com.example.demo.delivery.repository.DeliveryRepository;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.domain.LetterStatus;
 import com.example.demo.letter.domain.NicknamePool;
@@ -39,6 +41,7 @@ public class LetterService {
     private final TransactionTemplate tx;
     private final SigunguCatalog sigungus;
     private final Clock clock;
+    private final DeliveryRepository deliveries;
 
     private static final int MAX_DECORATION_CHARS = 16_384;
     private static final int MAX_CONTENT_CHARS = 1_000;
@@ -112,6 +115,32 @@ public class LetterService {
         validate(letterId, p);
         letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),
                 p.sigunguCode(), clock.instant());
+    }
+
+    /**
+     * 봉인. 한 트랜잭션에서 편지를 SEALED로 바꾸고 마일맵 주인에게 가는 deliveries 한 줄을 만든다.
+     * 판정 순서는 saveDraft와 같다: 없음(404) → 내 편지 아님(403) → 봉인됨(409) → 닫힘(409) → 빈 칸(400).
+     */
+    @Transactional
+    public void seal(Long userId, Long letterId) {
+        Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
+        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND);
+        if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        MileMap map = letter.getMileMap();
+        Instant now = clock.instant();
+        if (!now.isBefore(map.getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
+        if (!hasContent(letter) || letter.getDepartureSigunguCode() == null) throw new LetterException(MISSING_FIELDS);
+
+        letter.sealMailbox(now);
+        deliveries.save(Delivery.create(letter, map.getOwner(), map.getHomeSigunguCode(), map.getOpensAt(), now));
+    }
+
+    /** 본문이 비어 있지 않은지. 암호화된 값을 풀어서 본다. */
+    private boolean hasContent(Letter letter) {
+        if (letter.getLetterData() == null) return false;
+        JsonNode c = json.readTree(cipher.decrypt(letter.getLetterData())).get("content");
+        return c != null && c.isString() && !c.asString().isBlank();
     }
 
     private void validate(Long letterId, Patch p) {

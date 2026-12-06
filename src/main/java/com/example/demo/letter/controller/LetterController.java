@@ -32,6 +32,8 @@ public class LetterController {
 
     public record NicknameResponse(String senderNickname) {}
 
+    public record SealResponse(String shareUrl) {}
+
     /** 편지 초안 만들기. 201 = 새로 만듦, 200 = 쓰던 초안을 돌려줌. */
     @PostMapping
     public ResponseEntity<DraftResponse> create(@LoginUser Long userId,
@@ -56,6 +58,13 @@ public class LetterController {
         letterService.saveDraft(userId, letterId,
                 patch != null ? patch : new LetterService.Patch(null, null, null, null, null, null));
         return ResponseEntity.noContent().build();
+    }
+
+    /** 봉인. 크리스마스 편지는 공유 링크가 없어 shareUrl은 항상 null. */
+    @PostMapping("/{letterId}/seal")
+    public SealResponse seal(@LoginUser Long userId, @PathVariable Long letterId) {
+        letterService.seal(userId, letterId);
+        return new SealResponse(null);
     }
 
     @PostMapping("/{letterId}/nickname")

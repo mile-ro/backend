@@ -111,13 +111,32 @@ class LetterTest {
     }
 
     @Nested
+    class sealMailbox {
+
+        @Test
+        void 토큰_없이_봉인되고_빈_칸이면_MISSING_FIELDS() {
+            Letter l = Letter.createMailbox(SENDER, "커비", com.example.demo.milemap.domain.MileMap.create(
+                    SENDER, com.example.demo.milemap.domain.MileMapKind.PERSONAL, "혜지", "11440", VALID_HASH,
+                    Instant.parse("2026-12-24T15:00:00Z"), CREATED_AT), null, "{\"v\":1}", SEALED_AT);
+            assertCode(() -> l.sealMailbox(SEALED_AT), LetterErrorCode.MISSING_FIELDS);
+            l.saveDraft(null, null, "11110", SEALED_AT);
+
+            l.sealMailbox(SEALED_AT);
+
+            assertThat(l.getStatus()).isEqualTo(LetterStatus.SEALED);
+            assertThat(l.getShareTokenHash()).isNull();
+            assertCode(() -> l.sealMailbox(SEALED_AT), LetterErrorCode.ALREADY_SEALED);
+        }
+    }
+
+    @Nested
     class seal {
 
         @Test
         void 봉인하면_SEALED가_되고_토큰해시와_시각이_세팅된다() {
             Letter letter = draft();
 
-            letter.seal(VALID_HASH, SEALED_AT);
+            letter.sealDistance(VALID_HASH, SEALED_AT);
 
             assertThat(letter.getStatus()).isEqualTo(LetterStatus.SEALED);
             assertThat(letter.getShareTokenHash()).isEqualTo(VALID_HASH);
@@ -129,29 +148,29 @@ class LetterTest {
         @Test
         void 이미_봉인된_편지를_다시_봉인하면_ALREADY_SEALED() {
             Letter letter = draft();
-            letter.seal(VALID_HASH, SEALED_AT);
+            letter.sealDistance(VALID_HASH, SEALED_AT);
 
-            assertCode(() -> letter.seal("b".repeat(64), SEALED_AT), LetterErrorCode.ALREADY_SEALED);
+            assertCode(() -> letter.sealDistance("b".repeat(64), SEALED_AT), LetterErrorCode.ALREADY_SEALED);
             assertThat(letter.getShareTokenHash()).isEqualTo(VALID_HASH); // 기존 값 유지
         }
 
         @Test
         void 토큰해시가_null_또는_blank면_SHARE_TOKEN_HASH_REQUIRED() {
-            assertCode(() -> draft().seal(null, SEALED_AT), LetterErrorCode.SHARE_TOKEN_HASH_REQUIRED);
-            assertCode(() -> draft().seal(" ", SEALED_AT), LetterErrorCode.SHARE_TOKEN_HASH_REQUIRED);
+            assertCode(() -> draft().sealDistance(null, SEALED_AT), LetterErrorCode.SHARE_TOKEN_HASH_REQUIRED);
+            assertCode(() -> draft().sealDistance(" ", SEALED_AT), LetterErrorCode.SHARE_TOKEN_HASH_REQUIRED);
         }
 
         @Test
         void 토큰해시가_64자리_hex가_아니면_INVALID_SHARE_TOKEN_HASH() {
-            assertCode(() -> draft().seal("short", SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
-            assertCode(() -> draft().seal("g".repeat(64), SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
+            assertCode(() -> draft().sealDistance("short", SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
+            assertCode(() -> draft().sealDistance("g".repeat(64), SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
         }
 
         @Test
         void 실패한_봉인은_DRAFT_상태를_유지한다() {
             Letter letter = draft();
 
-            assertCode(() -> letter.seal("short", SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
+            assertCode(() -> letter.sealDistance("short", SEALED_AT), LetterErrorCode.INVALID_SHARE_TOKEN_HASH);
 
             assertThat(letter.getStatus()).isEqualTo(LetterStatus.DRAFT);
             assertThat(letter.getSealedAt()).isNull();
@@ -159,7 +178,7 @@ class LetterTest {
 
         @Test
         void now가_null이면_SEALED_AT_REQUIRED() {
-            assertCode(() -> draft().seal(VALID_HASH, null), LetterErrorCode.SEALED_AT_REQUIRED);
+            assertCode(() -> draft().sealDistance(VALID_HASH, null), LetterErrorCode.SEALED_AT_REQUIRED);
         }
     }
 
@@ -227,7 +246,7 @@ class LetterTest {
         @Test
         void 봉인된_뒤에는_ALREADY_SEALED() {
             Letter letter = mailbox();
-            letter.seal(VALID_HASH, SEALED_AT);
+            letter.sealDistance(VALID_HASH, SEALED_AT);
 
             assertCode(() -> letter.changeNickname("산타 7", SEALED_AT), LetterErrorCode.ALREADY_SEALED);
         }

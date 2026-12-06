@@ -24,7 +24,7 @@ class EmailVerificationTest {
 
     private static Letter sealedLetter() {
         Letter letter = Letter.create(USER, "민수", "잘 지내?", null, "11110", CREATED_AT);
-        letter.seal(VALID_HASH, CREATED_AT.plusSeconds(1));
+        letter.sealDistance(VALID_HASH, CREATED_AT.plusSeconds(1));
         return letter;
     }
 
