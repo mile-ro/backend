@@ -57,11 +57,12 @@ jobs:
           INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
           INFRA_DIR: ${{ vars.DEV_INFRA_DIR }}
         run: |
+          # SSM은 root로 돌아서 infra 폴더 주인(ubuntu)으로 실행한다. root면 git pull이 막히고, -H가 없으면 docker login이 /root에 쓰려다 실패할 수 있다
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
             --comment "deploy backend $TAG" \
-            --parameters "commands=[\"$INFRA_DIR/deploy.sh backend $TAG\"],executionTimeout=[\"900\"]" \
+            --parameters "commands=[\"sudo -H -u ubuntu $INFRA_DIR/deploy.sh backend $TAG\"],executionTimeout=[\"900\"]" \
             --query Command.CommandId --output text)
           echo "SSM command: $CMD_ID"
 
