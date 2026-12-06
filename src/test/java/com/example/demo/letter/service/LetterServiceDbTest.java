@@ -101,6 +101,7 @@ class LetterServiceDbTest {
 
     @AfterEach
     void tearDown() {
+        jdbc.update("DELETE FROM deliveries");
         jdbc.update("DELETE FROM letters");
         jdbc.update("DELETE FROM maps");
         jdbc.update("DELETE FROM users");
@@ -337,6 +338,61 @@ class LetterServiceDbTest {
 
     private static LetterService.Patch patch(String content, String design, String key, String sigungu) {
         return new LetterService.Patch(content, null, design, null, key, sigungu);
+    }
+
+    private Long fullDraft() {
+        Long id = draft();
+        when(cipher.decrypt(anyString())).thenReturn("{\"content\":\"본문\"}");
+        service.saveDraft(friend, id, patch("본문", null, null, "11110"));
+        return id;
+    }
+
+    @Test
+    void 봉인하면_SEALED가_되고_마일맵_주인에게_가는_배송이_한_줄_생긴다() {
+        Long id = fullDraft();
+
+        service.seal(friend, id);
+
+        assertThat(column("status", id)).isEqualTo("SEALED");
+        assertThat(jdbc.queryForObject("SELECT sealed_at IS NOT NULL AND share_token_hash IS NULL FROM letters WHERE letter_id = ?",
+                Boolean.class, id)).isTrue();
+        var row = jdbc.queryForMap("SELECT recipient_user_id, arrival_sigungu_code, arrived_at FROM deliveries WHERE letter_id = ?", id);
+        assertThat(row.get("recipient_user_id")).isEqualTo(owner);
+        assertThat(row.get("arrival_sigungu_code").toString().trim()).isEqualTo("11440");
+        assertThat(((java.sql.Timestamp) row.get("arrived_at")).toInstant()).isEqualTo(OPENS_AT);
+    }
+
+    @Test
+    void 봉인_뒤에는_다시_봉인도_임시_저장도_ALREADY_SEALED() {
+        Long id = fullDraft();
+        service.seal(friend, id);
+
+        assertCode(() -> service.seal(friend, id), LetterErrorCode.ALREADY_SEALED);
+        assertCode(() -> service.saveDraft(friend, id, patch("고침", null, null, null)), LetterErrorCode.ALREADY_SEALED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM deliveries", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 본문이나_출발_지역이_비면_MISSING_FIELDS이고_아무것도_바뀌지_않는다() {
+        Long noData = draft();
+        assertCode(() -> service.seal(friend, noData), LetterErrorCode.MISSING_FIELDS);
+
+        when(cipher.decrypt(anyString())).thenReturn("{\"content\":\"본문\"}");
+        service.saveDraft(friend, noData, patch("본문", null, null, null)); // 지역은 아직 없다
+        assertCode(() -> service.seal(friend, noData), LetterErrorCode.MISSING_FIELDS);
+        assertThat(column("status", noData)).isEqualTo("DRAFT");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM deliveries", Integer.class)).isZero();
+    }
+
+    @Test
+    void 남의_편지와_없는_편지와_닫힌_뒤의_봉인은_거절된다() {
+        Long id = fullDraft();
+
+        assertCode(() -> service.seal(owner, id), LetterErrorCode.NOT_LETTER_OWNER);
+        assertCode(() -> service.seal(friend, id + 999), LetterErrorCode.LETTER_NOT_FOUND);
+        when(clock.instant()).thenReturn(OPENS_AT);
+        assertCode(() -> service.seal(friend, id), LetterErrorCode.MAILBOX_CLOSED);
+        assertThat(column("status", id)).isEqualTo("DRAFT");
     }
 
     private Long draft() {

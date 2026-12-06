@@ -94,7 +94,7 @@ class MileMapViewServiceDbTest {
     private Letter letter(MileMap target, String nickname, String envelope, Instant sealedAt) {
         User friend = users.save(User.create(null, null, NOW));
         Letter letter = Letter.createMailbox(friend, nickname, target, null, null, NOW);
-        if (sealedAt != null) letter.seal(OpaqueTokens.hash("share-" + (++seq)), sealedAt);
+        if (sealedAt != null) letter.sealDistance(OpaqueTokens.hash("share-" + (++seq)), sealedAt);
         letter = letters.save(letter);
         jdbc.update("UPDATE letters SET envelope = ?::jsonb, departure_sigungu_code = '26350' WHERE letter_id = ?",
                 envelope, letter.getId());

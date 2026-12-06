@@ -111,7 +111,7 @@ class MileMapPersistenceTest {
         MileMap map = map(user(), MileMapKind.PERSONAL, "a".repeat(64));
         User sender = user();
         Letter first = em.persistAndFlush(Letter.createMailbox(sender, "커비", map, null, null, NOW));
-        first.seal("a".repeat(64), NOW);
+        first.sealDistance("a".repeat(64), NOW);
         em.flush();
 
         Letter second = em.persistAndFlush(Letter.createMailbox(sender, "소니", map, null, null, NOW));
