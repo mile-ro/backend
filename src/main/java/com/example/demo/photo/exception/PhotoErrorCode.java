@@ -3,6 +3,7 @@ package com.example.demo.photo.exception;
 import com.example.demo.global.exception.ErrorCode;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 
 @Getter
 @RequiredArgsConstructor
@@ -16,4 +17,9 @@ public enum PhotoErrorCode implements ErrorCode {
     PHOTO_MISMATCH("업로드된 사진이 허용 조건과 다릅니다.");
 
     private final String message;
+
+    @Override
+    public HttpStatus status() {
+        return this == PHOTO_NOT_UPLOADED ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST;
+    }
 }
