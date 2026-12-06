@@ -1,6 +1,7 @@
 package com.example.demo.letter.controller;
 
 import com.example.demo.global.auth.LoginUser;
+import com.example.demo.letter.service.LetterOpenService;
 import com.example.demo.letter.service.LetterService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
@@ -21,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 public class LetterController {
 
     private final LetterService letterService;
+    private final LetterOpenService letterOpenService;
 
     public record CreateRequest(String milemapId, @Size(max = 30) String envelopeDesign,
                                 JsonNode envelopeDecoration, @Size(max = 1000) String content) {}
@@ -56,6 +58,12 @@ public class LetterController {
     public SealResponse seal(@LoginUser Long userId, @PathVariable Long letterId) {
         letterService.seal(userId, letterId);
         return new SealResponse(null);
+    }
+
+    /** 받은 편지 열기. 마일맵 주인만, 도착한 뒤에만. 다시 열어도 200. */
+    @PostMapping("/{letterId}/open")
+    public LetterOpenService.Opened open(@LoginUser Long userId, @PathVariable Long letterId) {
+        return letterOpenService.open(userId, letterId);
     }
 
     @PostMapping("/{letterId}/nickname")

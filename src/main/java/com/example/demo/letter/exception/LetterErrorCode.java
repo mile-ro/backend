@@ -30,7 +30,9 @@ public enum LetterErrorCode implements ErrorCode {
     INVALID_ENVELOPE("봉투 값이 올바르지 않습니다."),
     INVALID_PHOTO_LAYOUT("사진 위치 값이 올바르지 않습니다."),
     MISSING_FIELDS("본문과 출발 지역을 모두 채워야 봉인할 수 있습니다."),
-    NOT_MAILBOX_LETTER("크리스마스 편지만 이 방법으로 봉인할 수 있습니다.");
+    NOT_MAILBOX_LETTER("크리스마스 편지만 이 방법으로 봉인할 수 있습니다."),
+    NOT_RECIPIENT("받는 사람이 아닙니다.", HttpStatus.FORBIDDEN),
+    NOT_YET_ARRIVED("아직 도착하지 않은 편지입니다.", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus status;
