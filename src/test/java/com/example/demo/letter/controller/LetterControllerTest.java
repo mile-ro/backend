@@ -10,6 +10,7 @@ import com.example.demo.global.config.WebConfig;
 import com.example.demo.global.exception.GlobalExceptionHandler;
 import com.example.demo.letter.exception.LetterErrorCode;
 import com.example.demo.letter.exception.LetterException;
+import com.example.demo.letter.service.LetterOpenService;
 import com.example.demo.letter.service.LetterService;
 import com.example.demo.letter.service.LetterViewService;
 import com.example.demo.session.controller.SessionCookies;
@@ -37,6 +38,7 @@ class LetterControllerTest {
     @Autowired MockMvcTester mvc;
     @MockitoBean SessionService sessionService;
     @MockitoBean LetterService letterService;
+    @MockitoBean LetterOpenService letterOpenService;
     @MockitoBean LetterViewService letterViewService;
 
     @BeforeEach
@@ -193,6 +195,29 @@ class LetterControllerTest {
         assertThat(mvc.post().uri("/api/letters").exchange()).hasStatus(401);
         assertThat(mvc.post().uri("/api/letters/12/nickname").exchange()).hasStatus(401);
         assertThat(mvc.patch().uri("/api/letters/12").exchange()).hasStatus(401);
+    }
+
+    @Test
+    void 편지_열기는_200으로_본문을_준다() {
+        given(letterOpenService.open(42L, 12L)).willReturn(new LetterOpenService.Opened("커비", "혜지", "SOCK", null, null,
+                "본문", null, null, "11110", "11440", null, null));
+
+        assertThat(post("/api/letters/12/open", null)).hasStatus(200).bodyJson().isLenientlyEqualTo(
+                "{\"senderNickname\":\"커비\",\"recipientName\":\"혜지\",\"content\":\"본문\",\"hanmadi\":null,\"photo\":null}");
+    }
+
+    @Test
+    void 도착_전이면_409_NOT_YET_ARRIVED() {
+        given(letterOpenService.open(42L, 12L)).willThrow(new LetterException(LetterErrorCode.NOT_YET_ARRIVED));
+
+        assertThat(post("/api/letters/12/open", null)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("NOT_YET_ARRIVED");
+    }
+
+    @Test
+    void 받는_사람이_아니면_403_NOT_RECIPIENT() {
+        given(letterOpenService.open(42L, 12L)).willThrow(new LetterException(LetterErrorCode.NOT_RECIPIENT));
+
+        assertThat(post("/api/letters/12/open", null)).hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("NOT_RECIPIENT");
     }
 
     @Test

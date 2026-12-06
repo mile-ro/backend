@@ -182,6 +182,11 @@ public class Letter {
         this.updatedAt = now;
     }
 
+    /** 처음 열린 시각만 남긴다. 이미 있으면 그대로 둔다. */
+    public void markFirstOpened(Instant now) {
+        if (firstOpenedAt == null) this.firstOpenedAt = now;
+    }
+
     /** 본문 데이터(암호화된 letter_data)를 통째로 바꾼다. 봉인 전에만 가능. */
     public void changeLetterData(String letterData, Instant now) {
         if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
