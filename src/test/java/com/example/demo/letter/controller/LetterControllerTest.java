@@ -12,6 +12,7 @@ import com.example.demo.letter.exception.LetterErrorCode;
 import com.example.demo.letter.exception.LetterException;
 import com.example.demo.letter.service.LetterOpenService;
 import com.example.demo.letter.service.LetterService;
+import com.example.demo.letter.service.LetterViewService;
 import com.example.demo.session.controller.SessionCookies;
 import com.example.demo.session.exception.SessionErrorCode;
 import com.example.demo.session.exception.SessionException;
@@ -38,6 +39,7 @@ class LetterControllerTest {
     @MockitoBean SessionService sessionService;
     @MockitoBean LetterService letterService;
     @MockitoBean LetterOpenService letterOpenService;
+    @MockitoBean LetterViewService letterViewService;
 
     @BeforeEach
     void loggedIn() {
@@ -216,5 +218,24 @@ class LetterControllerTest {
         given(letterOpenService.open(42L, 12L)).willThrow(new LetterException(LetterErrorCode.NOT_RECIPIENT));
 
         assertThat(post("/api/letters/12/open", null)).hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("NOT_RECIPIENT");
+    }
+
+    @Test
+    void 편지_하나_보기는_요약을_내려준다() {
+        given(letterViewService.view(42L, 12L)).willReturn(new LetterViewService.View(12L, "커비", "SOCK", null,
+                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null));
+
+        MvcTestResult result = mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange();
+
+        assertThat(result).hasStatus(200).bodyJson().isLenientlyEqualTo(
+                "{\"letterId\":12,\"senderNickname\":\"커비\",\"content\":\"본문\",\"photo\":null,\"status\":\"DRAFT\"}");
+    }
+
+    @Test
+    void 내_편지가_아니면_편지_하나_보기는_403() {
+        given(letterViewService.view(42L, 12L)).willThrow(new LetterException(LetterErrorCode.NOT_LETTER_OWNER));
+
+        assertThat(mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange())
+                .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("NOT_LETTER_OWNER");
     }
 }
