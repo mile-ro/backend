@@ -60,7 +60,7 @@ class PersistenceMappingTest {
 
     private Letter savedSealed(User sender, String hash) {
         Letter letter = Letter.create(sender, "민수", "잘 지내?", null, "11110", CREATED_AT);
-        letter.seal(hash, SEALED_AT);
+        letter.sealDistance(hash, SEALED_AT);
         return em.persistAndFlush(letter);
     }
 

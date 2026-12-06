@@ -159,13 +159,25 @@ public class Letter {
         this.updatedAt = now;
     }
 
-    public void seal(String shareTokenHash, Instant now) {
+    /** 거리 편지 봉인(공유 토큰 해시 필수). MVP에서는 쓰지 않는다. */
+    public void sealDistance(String shareTokenHash, Instant now) {
         if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
         if (shareTokenHash == null || shareTokenHash.isBlank()) throw new LetterException(SHARE_TOKEN_HASH_REQUIRED);
         if (!SHA256_HEX.matcher(shareTokenHash).matches()) throw new LetterException(INVALID_SHARE_TOKEN_HASH);
         if (now == null) throw new LetterException(SEALED_AT_REQUIRED);
         this.status = LetterStatus.SEALED;
         this.shareTokenHash = shareTokenHash;
+        this.sealedAt = now;
+        this.updatedAt = now;
+    }
+
+    /** 크리스마스 편지 봉인. 공유 토큰은 없다. 본문(letter_data)과 출발 지역은 미리 채워져 있어야 한다. */
+    public void sealMailbox(Instant now) {
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (type != LetterType.MAILBOX) throw new LetterException(NOT_MAILBOX_LETTER);
+        if (letterData == null || departureSigunguCode == null) throw new LetterException(MISSING_FIELDS);
+        if (now == null) throw new LetterException(SEALED_AT_REQUIRED);
+        this.status = LetterStatus.SEALED;
         this.sealedAt = now;
         this.updatedAt = now;
     }
