@@ -116,10 +116,7 @@ public class LetterService {
     @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
         Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
-        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
-        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지는 이 API 대상이 아니다
-        if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
-        if (!clock.instant().isBefore(letter.getMileMap().getOpensAt())) throw new LetterException(MAILBOX_CLOSED); // createDraft와 같은 규칙
+        requireEditableMailboxLetter(userId, letter);
 
         validate(letterId, p);
         letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),
@@ -234,11 +231,19 @@ public class LetterService {
         return cipher.encrypt(data.toString());
     }
 
+    /** 편집 API 공통 판정: 내 편지 아님(403) → 1:1 편지는 대상 아님(404) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED). */
+    private void requireEditableMailboxLetter(Long userId, Letter letter) {
+        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
+        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND);
+        if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (!clock.instant().isBefore(letter.getMileMap().getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
+    }
+
+    /** 닉네임 다시 뽑기. 판정 순서는 saveDraft와 같다(requireEditableMailboxLetter). */
     @Transactional
     public String rerollNickname(Long userId, Long letterId) {
         Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
-        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
-        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND); // 1:1 편지엔 풀 닉네임이 없다
+        requireEditableMailboxLetter(userId, letter);
         letter.changeNickname(nickname(letter.getMileMap(), letter.getSenderNickname()), clock.instant());
         return letter.getSenderNickname();
     }
