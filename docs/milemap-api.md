@@ -75,6 +75,8 @@
 
 ---
 
+> **Swagger**: 화면 흐름 순서로 정리한 명세가 `/api/swagger-ui.html`(Caddy가 `/api/*`만 백엔드로 보내므로 `/api` 아래에 둔다)에 있다(기본은 꺼져 있고 `SWAGGER_ENABLED=true`로 켠다. 운영에서는 켜지 않는다). 새 API를 만들면 `OpenApiConfig`의 `SPECS`에 화면·요약·에러 표를 한 줄 추가한다.
+
 ## 1. 세션
 
 ### POST `/api/sessions`
