@@ -230,6 +230,7 @@ public class OpenApiConfig {
 
                         - 기준 주소 `/api`. 인증은 세션 쿠키(`%s`, HttpOnly). 세션이 필요한 API는 쿠키가 없거나 만료면 `401 NO_SESSION`.
                         - 에러 본문은 모두 `{ "code": "...", "message": "..." }`.
+                        - 본문 형식·검증 오류(에러 표의 「검증 오류」)는 모두 `400 INVALID_REQUEST`.
                         - 모든 시각은 ISO-8601 **KST 오프셋(`+09:00`)** 이다. 열기·닫기 판단은 서버 시각만 쓴다.
                         - 마일맵 ID는 UUID, 편지 ID는 숫자. 마일맵이 열리는 시각은 12/25 00:00 KST.
                         """.formatted(SessionCookies.NAME)))

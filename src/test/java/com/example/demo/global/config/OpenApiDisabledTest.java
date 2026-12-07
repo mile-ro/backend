@@ -20,7 +20,7 @@ class OpenApiDisabledTest {
     @Autowired MockMvcTester mvc;
 
     @ParameterizedTest
-    @ValueSource(strings = {"/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html"})
+    @ValueSource(strings = {"/api/docs", "/api/swagger-ui/index.html", "/api/swagger-ui.html"})
     void 기본_설정에서는_Swagger가_열리지_않는다(String path) {
         assertThat(mvc.get().uri(path)).hasStatus(404);
     }

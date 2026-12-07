@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Swagger를 켜고 /v3/api-docs를 받아, 화면 순서·모든 API의 화면 배정·쿠키 인증 표시를 확인한다. */
+/** Swagger를 켜고 /api/docs를 받아, 화면 순서·모든 API의 화면 배정·쿠키 인증 표시를 확인한다. */
 @SpringBootTest(properties = {"springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -26,7 +26,7 @@ class OpenApiConfigTest {
 
     private JsonNode docs() {
         try {
-            return json.readTree(mvc.get().uri("/v3/api-docs").exchange().getResponse().getContentAsString(StandardCharsets.UTF_8));
+            return json.readTree(mvc.get().uri("/api/docs").exchange().getResponse().getContentAsString(StandardCharsets.UTF_8));
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         }
