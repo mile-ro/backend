@@ -6,6 +6,7 @@ import com.example.demo.letter.service.LetterService;
 import com.example.demo.letter.service.LetterViewService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,10 +48,10 @@ public class LetterController {
                 .body(new DraftResponse(draft.letterId(), draft.senderNickname()));
     }
 
-    /** 편지 하나 보기. 쓰던 편지 불러오기와 봉인 확인 요약. */
+    /** 편지 하나 보기. 쓰던 편지 불러오기와 봉인 확인 요약. 본문과 S3 읽기 주소가 실리므로 no-store. */
     @GetMapping("/{letterId}")
-    public LetterViewService.View get(@LoginUser Long userId, @PathVariable Long letterId) {
-        return letterViewService.view(userId, letterId);
+    public ResponseEntity<LetterViewService.View> get(@LoginUser Long userId, @PathVariable Long letterId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(letterViewService.view(userId, letterId));
     }
 
     /** 편지 임시 저장. 보낸 칸만 바뀌고 응답은 204. */
@@ -69,10 +70,10 @@ public class LetterController {
         return new SealResponse(null);
     }
 
-    /** 받은 편지 열기. 마일맵 주인만, 도착한 뒤에만. 다시 열어도 200. */
+    /** 받은 편지 열기. 마일맵 주인만, 도착한 뒤에만. 다시 열어도 200. 본문과 S3 읽기 주소가 실리므로 no-store. */
     @PostMapping("/{letterId}/open")
-    public LetterOpenService.Opened open(@LoginUser Long userId, @PathVariable Long letterId) {
-        return letterOpenService.open(userId, letterId);
+    public ResponseEntity<LetterOpenService.Opened> open(@LoginUser Long userId, @PathVariable Long letterId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(letterOpenService.open(userId, letterId));
     }
 
     @PostMapping("/{letterId}/nickname")
