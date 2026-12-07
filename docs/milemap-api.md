@@ -285,12 +285,15 @@
    - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
    - 주소는 **60초** 유효, 최대 **5MB**.
 2. `PUT {uploadUrl}`: S3에 파일을 직접 올린다(우리 서버를 거치지 않는다).
-3. 본문 사진이면 위 PATCH(`PATCH /api/letters/{letterId}`)로 `photoKey`와 `photoLayout`을 보낸다.
+3. 본문 사진이면 위 `PATCH /api/letters/{letterId}`(임시 저장)에 `photoKey`를 실어 붙인다. 붙이기 전용 `PUT …/photo`는 없다.
    ```json
    { "photoKey": "letters/12/photo/uuid.jpg", "photoLayout": { "x": 0.1, "y": 0.2, "scale": 1.2 } }
    ```
-   응답 `204`. `photoKey`는 `letters/{letterId}/photo/`로 시작해야 하고(`400 INVALID_PHOTO_KEY`), S3에 실제로 올라가 있어야 한다(`404 PHOTO_NOT_UPLOADED`). 사진 키와 위치·확대는 `letter_data`(암호화)에 저장한다 **[결정 F7]**.
-   누끼면 3단계 대신 같은 PATCH의 `envelopeImageKey`로 묶는다.
+   응답 `204`. 사진 키와 위치·확대는 `letter_data`(암호화)에 저장한다 **[결정 F7]**. `photoKey`만, `photoLayout`만 따로 보내도 된다.
+   - `400 INVALID_PHOTO_KEY`: 이 편지의 사진 폴더(`letters/{letterId}/photo/`)가 아니거나 형식이 다름
+   - `404 PHOTO_NOT_UPLOADED`: S3에 파일이 아직 없음(아무것도 저장되지 않는다)
+   - `400 PHOTO_MISMATCH`: 올라간 파일의 크기·형식이 허용 조건과 다름
+   누끼면 3단계 대신 위 PATCH의 `envelopeImageKey`로 묶는다.
 
 `DELETE /api/letters/{letterId}/photo` → `204` 사진 빼기.
 
@@ -405,6 +408,6 @@
 
 - OPENED는 C07, READY_TO_OPEN은 C05, 0통이면 C05 변형.
 - 누끼 스티커는 테두리·크기·회전을 이미지에 구워서 올린다. 서버는 완성된 이미지의 키(`envelopeImageKey`)만 저장한다. 일반 스티커 `stickers[]`에는 선택 칸 `scale`(기본 1), `rotation`(기본 0)을 둔다.
-- 사진 올리기: 붙이기 `PUT …/photo`는 `layout`, 임시 저장 `PATCH`는 `photoLayout`(같은 `{x,y,scale}`). `purpose`는 `LETTER_PHOTO`, `ENVELOPE_IMAGE` 두 개로 우리가 먼저 고정한다.
+- 사진 올리기: 붙이기도 임시 저장 `PATCH`의 `photoKey`·`photoLayout`(`{x,y,scale}`)으로 한다(PUT 없음, backend#56). `purpose`는 `LETTER_PHOTO`, `ENVELOPE_IMAGE` 두 개로 우리가 먼저 고정한다.
 - 암호화 필수, `hanmadi`는 평문. 암호화는 #34와 별도 이슈로 나눈다(`LetterDataCipher`, 키 설정, 옛 데이터 처리, 테스트).
 - 관리 링크 토큰은 본문 `{token}`, 초안 응답은 기존 초안 `200`, 새 초안 `201`.
