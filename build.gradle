@@ -2,6 +2,7 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.1.3'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'info.solidsoft.pitest' version '1.19.0'
 }
 
 group = 'com.example'
@@ -46,4 +47,24 @@ tasks.named('test') {
 	useJUnitPlatform()
 	environment 'S3_BUCKET', 'test-bucket' // 앱은 S3_BUCKET이 없으면 기동 실패. 테스트용 더미 값
 	environment 'KMS_KEY_ID', 'alias/test-key' // KMS_KEY_ID도 마찬가지. 테스트는 KmsClient를 mock으로 바꿔 쓴다
+}
+
+// 변이 테스트: 수동 실행 `./gradlew pitest` (CI 미포함). DB(Testcontainers) 테스트는 제외하고 순수 도메인만 대상으로 한다.
+pitest {
+	pitestVersion = '1.30.2'
+	junit5PluginVersion = '1.2.3'
+	targetClasses = [
+		'com.example.demo.letter.domain.NicknamePool',
+		'com.example.demo.letter.domain.Letter',
+		'com.example.demo.delivery.domain.DeliveryTimeCalculator',
+		'com.example.demo.milemap.domain.MileMapStatus'
+	]
+	targetTests = [
+		'com.example.demo.letter.domain.NicknamePoolTest',
+		'com.example.demo.letter.domain.LetterTest',
+		'com.example.demo.delivery.domain.DeliveryTimeCalculatorTest',
+		'com.example.demo.milemap.domain.MileMapStatusTest'
+	]
+	outputFormats = ['HTML', 'XML']
+	timestampedReports = false
 }
