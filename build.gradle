@@ -48,6 +48,7 @@ tasks.named('test') {
 	useJUnitPlatform()
 	environment 'S3_BUCKET', 'test-bucket' // 앱은 S3_BUCKET이 없으면 기동 실패. 테스트용 더미 값
 	environment 'KMS_KEY_ID', 'alias/test-key' // KMS_KEY_ID도 마찬가지. 테스트는 KmsClient를 mock으로 바꿔 쓴다
+	environment 'RATE_LIMIT_ENABLED', 'false' // 테스트는 같은 IP로 수백 번 쓰기 요청을 보내서 끈다. 한도 자체는 WriteRateLimitFilterTest가 켜서 확인
 }
 
 // 변이 테스트: 수동 실행 `./gradlew pitest` (CI 미포함). DB(Testcontainers) 테스트는 제외하고 순수 도메인만 대상으로 한다.
