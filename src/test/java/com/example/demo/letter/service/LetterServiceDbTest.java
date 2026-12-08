@@ -134,6 +134,18 @@ class LetterServiceDbTest {
     }
 
     @Test
+    void 남의_1대1_편지는_403이고_내_1대1_편지는_404다_소유_검사가_먼저() {
+        User sender = users.findById(friend).orElseThrow();
+        Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(
+                sender, "혜지", "한마디", null, null, NOW)).getId();
+
+        assertCode(() -> service.saveDraft(owner, distanceLetter, patch("본문", null, null, null)), LetterErrorCode.NOT_LETTER_OWNER);
+        assertCode(() -> service.rerollNickname(owner, distanceLetter), LetterErrorCode.NOT_LETTER_OWNER);
+        assertCode(() -> service.saveDraft(friend, distanceLetter, patch("본문", null, null, null)), LetterErrorCode.LETTER_NOT_FOUND);
+        assertCode(() -> service.rerollNickname(friend, distanceLetter), LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
     void 마일맵이_없는_1대1_편지의_닉네임은_바꿀_수_없다() {
         User sender = users.findById(friend).orElseThrow();
         Long distanceLetter = letters.save(com.example.demo.letter.domain.Letter.create(
@@ -201,6 +213,39 @@ class LetterServiceDbTest {
         jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", mine.letterId());
 
         assertCode(() -> service.rerollNickname(friend, mine.letterId()), LetterErrorCode.ALREADY_SEALED);
+    }
+
+    @Test
+    void 열리는_시각_직전까지는_닉네임을_뽑을_수_있고_정각부터는_MAILBOX_CLOSED() {
+        Long id = draft();
+
+        when(clock.instant()).thenReturn(OPENS_AT.minusNanos(1));
+        assertThat(service.rerollNickname(friend, id)).isIn(NicknamePool.NAMES);
+        String before = column("sender_nickname", id);
+
+        when(clock.instant()).thenReturn(OPENS_AT);
+        assertCode(() -> service.rerollNickname(friend, id), LetterErrorCode.MAILBOX_CLOSED);
+        when(clock.instant()).thenReturn(OPENS_AT.plusSeconds(1));
+        assertCode(() -> service.rerollNickname(friend, id), LetterErrorCode.MAILBOX_CLOSED);
+
+        assertThat(column("sender_nickname", id)).isEqualTo(before);
+    }
+
+    @Test
+    void 봉인됐고_닫히기까지_했으면_ALREADY_SEALED가_먼저다() {
+        Long id = draft();
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", id);
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.rerollNickname(friend, id), LetterErrorCode.ALREADY_SEALED);
+    }
+
+    @Test
+    void 닫힌_뒤에도_남의_편지는_NOT_LETTER_OWNER가_먼저다() {
+        Long id = draft();
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.rerollNickname(owner, id), LetterErrorCode.NOT_LETTER_OWNER);
     }
 
     @Test
