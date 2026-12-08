@@ -267,6 +267,77 @@ class LetterTest {
         }
     }
 
+    @Nested
+    class saveDraft {
+
+        @Test
+        void 값이_있는_칸만_바뀌고_null인_칸은_그대로다() {
+            Letter letter = Letter.create(SENDER, "민수", "안녕", "{\"a\":1}", "11110", CREATED_AT);
+
+            letter.saveDraft("{\"design\":1}", null, null, SEALED_AT);
+
+            assertThat(letter.getEnvelope()).isEqualTo("{\"design\":1}");
+            assertThat(letter.getLetterData()).isEqualTo("{\"a\":1}");
+            assertThat(letter.getDepartureSigunguCode()).isEqualTo("11110");
+            assertThat(letter.getUpdatedAt()).isEqualTo(SEALED_AT);
+        }
+
+        @Test
+        void 잘못된_시군구_코드는_거절하고_올바른_코드는_받는다() {
+            assertCode(() -> draft().saveDraft(null, null, "1111", SEALED_AT), LetterErrorCode.INVALID_SIGUNGU_CODE);
+
+            Letter letter = draft();
+            letter.saveDraft(null, null, "26110", SEALED_AT);
+            assertThat(letter.getDepartureSigunguCode()).isEqualTo("26110");
+        }
+
+        @Test
+        void 시각이_null이면_CREATED_AT_REQUIRED() {
+            assertCode(() -> draft().saveDraft(null, null, null, null), LetterErrorCode.CREATED_AT_REQUIRED);
+        }
+    }
+
+    @Nested
+    class changeLetterData {
+
+        @Test
+        void 초안이면_본문과_수정_시각이_바뀐다() {
+            Letter letter = draft();
+
+            letter.changeLetterData("{\"v\":2}", SEALED_AT);
+
+            assertThat(letter.getLetterData()).isEqualTo("{\"v\":2}");
+            assertThat(letter.getUpdatedAt()).isEqualTo(SEALED_AT);
+        }
+
+        @Test
+        void 봉인된_뒤에는_ALREADY_SEALED() {
+            Letter letter = draft();
+            letter.sealDistance(VALID_HASH, SEALED_AT);
+
+            assertCode(() -> letter.changeLetterData("{}", SEALED_AT), LetterErrorCode.ALREADY_SEALED);
+        }
+
+        @Test
+        void 시각이_null이면_CREATED_AT_REQUIRED() {
+            assertCode(() -> draft().changeLetterData("{}", null), LetterErrorCode.CREATED_AT_REQUIRED);
+        }
+    }
+
+    @Nested
+    class markFirstOpened {
+
+        @Test
+        void 처음_열린_시각만_남기고_다시_열어도_바뀌지_않는다() {
+            Letter letter = draft();
+
+            letter.markFirstOpened(SEALED_AT);
+            letter.markFirstOpened(SEALED_AT.plusSeconds(60));
+
+            assertThat(letter.getFirstOpenedAt()).isEqualTo(SEALED_AT);
+        }
+    }
+
     private void assertCode(Runnable action, ErrorCode expected) {
         assertThatThrownBy(action::run)
                 .isInstanceOf(LetterException.class)
