@@ -46,6 +46,7 @@ class WriteRateLimitFilterTest {
 
         assertThat(mvc.post().uri("/api/rate-limit-test").header("X-Forwarded-For", "203.0.113.2")).hasStatus(404); // 다른 사람
         assertThat(mvc.get().uri("/api/rate-limit-test").header("X-Forwarded-For", "203.0.113.1")).hasStatus(404); // 읽기
+        assertThat(mvc.post().uri("/api/letters/1/open").header("X-Forwarded-For", "203.0.113.1")).hasStatus(401); // 편지 열기 (0시 개봉)
         assertThat(mvc.post().uri("/actuator/health").header("X-Forwarded-For", "203.0.113.1")).hasStatus(405); // /api 밖은 세지 않는다 (health는 GET만)
     }
 }

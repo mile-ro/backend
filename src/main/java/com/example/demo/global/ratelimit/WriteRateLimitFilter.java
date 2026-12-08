@@ -25,7 +25,8 @@ import tools.jackson.databind.ObjectMapper;
  * - 서버 메모리에만 센다(Redis 없음, 12/1 결정). 백엔드가 2개라 실제 한도는 최대 2배 → 넉넉한 안전망 용도
  * - 휴대폰은 통신사 NAT로 여러 사람이 IP 하나를 같이 쓸 수 있어서 한도를 넉넉히 둔다 (기본 120/분)
  * - IP는 Caddy가 넣는 X-Forwarded-For 첫 값. 백엔드는 밖에 열려 있지 않아 Caddy를 거친 요청만 온다
- * - 읽기(GET)는 막지 않는다. 12/25 0시에 모두 몰려 여는 걸 막으면 안 돼서
+ * - 읽기(GET)와 편지 열기(POST /api/letters/{id}/open)는 막지 않는다. 12/25 0시에 모두 몰려 여는 걸 막으면 안 돼서.
+ *   열기는 새 행을 만들지 않고, 남의 편지는 403에서 끝나서 KMS 복호화도 받는 사람 자기 편지에만 일어난다
  */
 @Component
 public class WriteRateLimitFilter extends OncePerRequestFilter {
@@ -50,7 +51,12 @@ public class WriteRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !enabled || !WRITE_METHODS.contains(request.getMethod()) || !request.getRequestURI().startsWith("/api/");
+        String uri = request.getRequestURI();
+        return !enabled || !WRITE_METHODS.contains(request.getMethod()) || !uri.startsWith("/api/") || isLetterOpen(uri);
+    }
+
+    private static boolean isLetterOpen(String uri) {
+        return uri.startsWith("/api/letters/") && uri.endsWith("/open");
     }
 
     @Override
