@@ -3,6 +3,9 @@ package com.example.demo.photo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+import java.util.Map;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -28,5 +31,19 @@ class PhotoReadUrlsTest {
         assertThat(urls.urlOrNull(null)).isNull();
         assertThat(urls.urlOrNull("../secret.png")).isNull();
         assertThat(urls.urlOrNull("letters/7/other/a.png")).isNull();
+    }
+
+    @Test
+    void 만료_설정이_없으면_5분이다() {
+        try (var ctx = new AnnotationConfigApplicationContext()) {
+            ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("t", Map.of("app.s3.bucket", "test-bucket")));
+            ctx.registerBean(S3Presigner.class, () -> S3Presigner.builder().region(Region.AP_NORTHEAST_2)
+                    .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test"))).build());
+            ctx.register(PhotoReadUrls.class);
+            ctx.refresh();
+
+            assertThat(ctx.getBean(PhotoReadUrls.class).urlOrNull("letters/7/envelope/3f2a8c1e-0000-4000-8000-000000000001.png"))
+                    .contains("X-Amz-Expires=300");
+        }
     }
 }

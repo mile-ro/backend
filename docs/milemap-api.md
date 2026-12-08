@@ -11,7 +11,9 @@
 | 기준 주소 | `/api` |
 | 인증 | 세션 쿠키(HttpOnly). `POST /api/sessions`로 발급. 세션이 필요한 API에서 쿠키가 없거나 만료되면 `401 NO_SESSION` |
 | 시간 | 모든 시각은 ISO-8601(KST 오프셋 포함). 시각 판단(열기, 닫기)은 서버 시각만 사용 |
-| 에러 본문 | `{ "code": "...", "message": "..." }` (기존 `ErrorResponse`) |
+| 에러 본문 | `{ "code": "...", "message": "..." }` (기존 `ErrorResponse`). 요청 형식 오류(깨진 JSON, 길이·형식 검증 실패)는 `400 INVALID_REQUEST` |
+| 세션 | 쿠키 이름 `session`, 유효기간 90일 |
+| 프런트가 의존하는 것 | 요청 본문이 있으면 `Content-Type: application/json`. 응답 `Date` 헤더는 프런트가 서버 시각을 잡는 데 쓴다(`serverNow()`) |
 | 마일맵 ID | `milemapId` = `maps.public_id` (UUID). 내부 숫자 `map_id`는 밖으로 나가지 않는다 **[결정 F1]** |
 | 공유 링크 | `https://milero.kr/c/{milemapId}` (UUID 그대로) **[결정 Q1]** |
 | 관리 링크 | `https://milero.kr/m/{관리토큰}`. 서버에는 해시만 저장, 원문은 만들 때와 새로 받을 때 1회만 응답 |
@@ -83,7 +85,7 @@
 쿠키가 없을 때 익명 사용자와 세션을 만든다. 이미 쓸 수 있는 쿠키가 있으면 그대로 쓴다. **[명세]**
 
 - 요청: 본문 없음
-- 응답: 본문 없음, `Set-Cookie`
+- 응답: 본문 없음, `Set-Cookie: session=...`(90일)
 - `201` 새로 만들고 쿠키를 심음
 - `200` 이미 쓸 수 있는 쿠키가 있음
 
@@ -107,7 +109,7 @@
 ```json
 { "name": "혜지", "sigunguCode": "11440" }
 ```
-- `name`: 1~20자. 닉네임과 마일맵 이름을 하나로 쓴다. 「○○님의 마일맵」은 프런트가 붙인다.
+- `name`: 1~20자, 제어문자 불가. 닉네임과 마일맵 이름을 하나로 쓴다. 「○○님의 마일맵」은 프런트가 붙인다.
 - `sigunguCode`: 시군구 코드 5자리. 좌표는 받지 않는다.
 
 응답 `201`
@@ -125,11 +127,13 @@
 
 | 코드 | code | 의미 |
 |---|---|---|
-| 400 | (검증 오류) | 이름이 비었거나 20자 초과 |
-| 400 | `INVALID_LOCATION` | 시군구 코드가 없거나 없는 코드 |
+| 400 | `INVALID_REQUEST` | 이름이 비었거나 20자 초과이거나 제어문자가 있음 |
 | 401 | `NO_SESSION` | 세션 없음 |
 | 403 | `SEASON_CLOSED` | 만들 수 있는 기간(12/1~12/24)이 아님 |
+| 400 | `INVALID_LOCATION` | 시군구 코드가 없거나 없는 코드 |
 | 409 | `MAILBOX_ALREADY_EXISTS` | 이미 내 마일맵이 있음(사용자당 1개) |
+
+판정 순서: 세션(401) → 이름 검증(400 `INVALID_REQUEST`) → 기간(403) → 시군구 코드(400) → 이미 있음(409).
 
 ### GET `/api/milemaps/{milemapId}` 마일맵 보기
 **인증 필요 없음.** 주인과 친구가 같은 주소를 쓴다. 쿠키가 있으면 주인 여부를 판단한다. **[명세]**
@@ -161,7 +165,7 @@
 - 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`.
 - 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
 - `404` 없는 마일맵.
-- 구현 메모(#38): 컨트롤러는 `@LoginUser(required = false)`로 받는다. 쿠키가 없으면 세션을 조회하지 않고, 만료·폐기된 쿠키도 `401`이 아니라 친구(`isOwner=false`)로 본다. 핀은 봉인한 순서(`sealed_at`). `departedAt`은 봉인 시각(KST, `+09:00`). `envelopeDesign`·`envelopeImageUrl`은 `letters.envelope`의 `design`·`envelopeImageKey`에서 만들고, 읽기 주소는 presigned GET 10분(`app.s3.read-url-ttl-seconds`). 응답은 `Cache-Control: no-store`.
+- 구현 메모(#38): 컨트롤러는 `@LoginUser(required = false)`로 받는다. 쿠키가 없으면 세션을 조회하지 않고, 만료·폐기된 쿠키도 `401`이 아니라 친구(`isOwner=false`)로 본다. 핀은 봉인한 순서(`sealed_at`). `departedAt`은 봉인 시각(KST, `+09:00`). `envelopeDesign`·`envelopeImageUrl`은 `letters.envelope`의 `design`·`envelopeImageKey`에서 만들고, 읽기 주소는 presigned GET 5분(`app.s3.read-url-ttl-seconds`). 응답은 `Cache-Control: no-store`.
 
 ### POST `/api/milemaps/sessions` 관리 링크로 주인 세션 받기
 요청: 본문 `{ "token": "..." }` **[결정]** (토큰이 서버 접속 기록에 남지 않게 URL이 아니라 본문으로 받는다. 자동 진입과 붙여넣기가 같은 계약)
@@ -174,7 +178,7 @@
 
 | 코드 | code | 의미 |
 |---|---|---|
-| 400 | (검증 오류) | 토큰이 비었음 |
+| 400 | `INVALID_REQUEST` | 토큰이 비었음 |
 | 404 | `INVALID_MANAGE_TOKEN` | 없는 토큰, 또는 새로 받아서 무효가 된 옛 토큰 |
 
 기존 주인에게 세션만 새로 발급한다(새 사용자를 만들지 않는다). 이미 다른 세션 쿠키가 있어도 주인 세션으로 덮어쓴다. 응답은 `Cache-Control: no-store`. 구현: `SessionService.issueFor`, `ManageLinkController`(backend#8).
@@ -203,7 +207,7 @@
 ```json
 { "milemapId": "3f2a8c1e-...", "envelopeDesign": "SOCK", "envelopeDecoration": { }, "content": "본문" }
 ```
-`envelopeDesign`, `envelopeDecoration`, `content`는 모두 생략할 수 있다. `milemapId`가 있으면 크리스마스 편지(MAILBOX), 없으면 1:1 편지(DISTANCE)로 서버가 정한다.
+`envelopeDesign`(30자 이하), `envelopeDecoration`, `content`(1,000자 이하)는 모두 생략할 수 있다. 길이를 넘기면 `400 INVALID_REQUEST`. `milemapId`가 있으면 크리스마스 편지(MAILBOX), 없으면 1:1 편지(DISTANCE)로 서버가 정한다.
 
 응답 `201`
 ```json
@@ -211,17 +215,21 @@
 ```
 - 닉네임은 서버가 닉네임 풀(25개: 커비, 소니, 미니, 감자, 신지, 에디, 카일, 카티, 해나, 훈, 데이빗, 미아, 옴마, 감야, 우찬, 카본, 상현, 지니, 뚜뚜, 쳇쳇, 스카이, 테리, 도리, 로보, 아크)에서 같은 마일맵 안에서 아직 안 쓰인 이름을 무작위로 뽑는다. 풀을 다 쓰면(26통째부터) 이미 쓰인 이름에서 다시 뽑는다(번호는 붙이지 않음, 이름이 겹칠 수 있음). 고유 인덱스 `letters_map_nickname_uq`는 이 때문에 V5에서 삭제했다. **[결정 F4, 12/4 닉네임 풀·이름만·중복 허용으로 변경]**
 - 이미 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 `200`으로 돌려준다(새로 만들면 `201`). **[결정 Q5]**
-- 구현 메모(#7): 상태 코드는 `ErrorCode.status()`로 정한다(기본 400, `LetterErrorCode`에서 403/404/409 지정). `milemapId`가 UUID 형식이 아니어도 `404 MAILBOX_NOT_FOUND`. 닉네임 다시 뽑기(`POST /api/letters/{id}/nickname`)도 세션 필수이며 내 편지가 아니면 `403 NOT_LETTER_OWNER`, 봉인된 편지는 `409 ALREADY_SEALED`.
+- 구현 메모(#7): 상태 코드는 `ErrorCode.status()`로 정한다(기본 400, `LetterErrorCode`에서 403/404/409 지정). `milemapId`가 UUID 형식이 아니어도 `404 MAILBOX_NOT_FOUND`. 닉네임 다시 뽑기(`POST /api/letters/{id}/nickname`)도 세션 필수이며 PATCH와 같은 판정 순서다: 없는 편지 `404 LETTER_NOT_FOUND` → 내 편지 아님 `403 NOT_LETTER_OWNER` → 내 1:1 편지 `404 LETTER_NOT_FOUND` → 봉인됨 `409 ALREADY_SEALED` → 12/25 0시 이후 `409 MAILBOX_CLOSED`.
 - 구현 메모(#7 보강): 같은 사용자가 같은 마일맵에 쓰던 초안(DRAFT)은 DB가 하나만 허용한다(V6, 부분 고유 인덱스 `letters_one_draft_per_map_uq`). 동시에 두 번 불러도 초안은 하나이고 나머지는 그 초안을 `200`으로 받는다. 봉인한 뒤에는 다시 쓸 수 있다. `envelopeDecoration`은 JSON 객체이고 16KB 이하여야 하며 아니면 `400 INVALID_ENVELOPE_DECORATION`(JSON `null`은 「없음」). 닉네임 다시 뽑기는 풀을 다 쓴 마일맵에서도 지금 이름은 다시 주지 않는다. 같은 마일맵에서 여러 명이 동시에 요청하면 풀이 안 찼어도 같은 이름이 나올 수 있다(V5로 고유 인덱스를 없앤 결과).
 - 봉인한 뒤 같은 마일맵에 다시 편지를 쓸 수 있고, 편지 수 제한은 없다. **[결정 Q5]**
 
 | 코드 | code | 의미 |
 |---|---|---|
+| 400 | `INVALID_REQUEST` | `envelopeDesign` 30자 초과, `content` 1,000자 초과, 깨진 JSON |
+| 400 | `INVALID_ENVELOPE_DECORATION` | `envelopeDecoration`이 JSON 객체가 아니거나 16KB 초과 |
 | 401 | `NO_SESSION` | 세션 없음 |
 | 403 | `DISTANCE_LETTER_CLOSED` | 시즌 중에 `milemapId` 없이 만듦 |
 | 403 | `MAILBOX_OWNER_CANNOT_WRITE` | 주인이 자기 마일맵에 편지를 만듦(프런트는 주인을 C03으로 보내지만 서버에서도 막음. 닫힘 409보다 먼저 판정. 쿠키를 잃은 주인은 새 사용자라 구분할 수 없음) |
 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
 | 409 | `MAILBOX_CLOSED` | 12/25 0시가 지나 닫힌 마일맵 |
+
+판정 순서: 세션(401) → 요청 형식 길이 검증(400 `INVALID_REQUEST`) → `milemapId` 없음(403 `DISTANCE_LETTER_CLOSED`) → `envelopeDecoration` 검증(400) → 없는 마일맵(404) → 내 마일맵(403) → 닫힘(409). 쓰던 초안이 있으면 그 뒤에 200으로 돌려준다.
 
 ### GET `/api/letters/{letterId}` 편지 하나 보기
 세션 필요. 쓰던 편지를 다시 불러오거나 봉인 확인 화면(A08)에서 요약을 그린다. **[명세, MVP]** (목록 API는 MVP 이후)
@@ -243,32 +251,54 @@
 ```
 - 본문과 사진은 쓴 사람 본인이거나 도착한 뒤 받는 사람에게만 들어 있다. 그 밖에는 `null`이다. 도착 전에는 받는 사람에게 `content`와 `photo`를 절대 주지 않는다.
 - 12/25에 받은 편지를 여는 건 이 API가 아니라 「받은 편지 열기」다(개봉 시각을 기록해야 해서).
-- `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404` 없는 편지.
+- `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404 LETTER_NOT_FOUND` 없는 편지 또는 1:1 편지. 이 API는 1:1 검사가 소유 검사보다 먼저라 남의 1:1 편지도 404다(`LetterViewService`). 응답은 `Cache-Control: no-store`(본문과 읽기 주소가 실린다).
 
 ### POST `/api/letters/{letterId}/nickname` 닉네임 다시 뽑기
 응답 `200` `{ "senderNickname": "아크" }` (바로 저장됨). **[명세]**
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
+| 404 | `LETTER_NOT_FOUND` | 없는 편지, 또는 내 1:1 편지(남의 1:1 편지는 403) |
+| 409 | `ALREADY_SEALED` | 이미 봉인 |
+| 409 | `MAILBOX_CLOSED` | 12/25 0시 이후 |
+
+판정 순서는 PATCH와 같다(없음 404 → 내 편지 아님 403 → 1:1 편지 404 → 봉인됨 → 닫힘).
 
 ### PATCH `/api/letters/{letterId}` 편지 임시 저장
 보낸 칸만 바꾼다. 응답은 `204`(본문 없음). **[명세]**
 
 | 칸 | 내용 | 저장 위치 |
 |---|---|---|
-| `content` | 본문, 최대 1,000자 | `letter_data`(암호화) |
+| `content` | 본문, 최대 1,000자(넘으면 `400 CONTENT_TOO_LONG`) | `letter_data`(암호화) |
 | `envelopeDesign` | 예: `SOCK` | `letters.envelope`(평문) |
 | `envelopeDecoration` | `{ "stickers": [ { "key": "star", "x": 0.4, "y": 0.2, "scale": 1, "rotation": 0 } ] }` (`scale`, `rotation`은 생략 가능) | `letters.envelope`(평문) |
-| `envelopeImageKey` | 누끼 이미지 키. 예: `letters/12/envelope/ab12.png` | `letters.envelope`(평문) **[결정 F6]** |
+| `envelopeImageKey` | 누끼 이미지 키. 업로드 URL 응답의 `key`(예: `letters/12/envelope/<UUID>.png`)를 넣는다 | `letters.envelope`(평문) **[결정 F6]** |
 | `sigunguCode` | 출발 지역(5자리) | `letters.departure_sigungu_code` |
 | `photoLayout` | `{ "x":0.1, "y":0.2, "scale":1.2 }` | `letter_data`(암호화) **[결정 F7]** |
 
-- `envelopeImageKey`는 `letters/{letterId}/envelope/` 로 시작해야 하고, 다른 편지의 키면 거절한다. **[결정 F6]**
+- `envelopeImageKey`는 정규식 `^letters/{letterId}/envelope/[A-Za-z0-9-]{1,64}\.(jpg|png|webp)$`만 검사한다. 다른 편지의 키나 다른 모양이면 `400 INVALID_ENVELOPE`. 서버가 발급한 키인지, S3에 실제로 있는지는 확인하지 않는다(`photoKey`와 다름). 그래서 업로드 URL로 받은 키가 아니어도 저장은 되지만, 읽기 URL은 업로드 URL로 받은 키(`PhotoStorage`의 KEY 정규식: 이름이 UUID)에만 만들어진다. 그 밖의 키는 `envelopeImageUrl`이 `null`이다. **[결정 F6]**
 - `envelope` 저장 모양 **[결정 F6]**
 ```json
 { "design": "SOCK",
   "decoration": { "stickers": [ { "key": "star", "x": 0.4, "y": 0.2 } ] },
-  "envelopeImageKey": "letters/12/envelope/ab12.png" }
+  "envelopeImageKey": "letters/12/envelope/3f2a8c1e-0000-4000-8000-000000000001.png" }
 ```
 - 봉인된 편지는 고칠 수 없다(`409 ALREADY_SEALED` **[결정]**).
-- 12/25 0시(마일맵 `opensAt`)가 지나면 임시 저장도 `409 MAILBOX_CLOSED`다. 봉인 때 처음 알게 되지 않도록 프론트가 바로 안내한다. 판정 순서는 봉인됨 → 닫힘 → 값 검증. **[결정]**
+- 12/25 0시(마일맵 `opensAt`)가 지나면 임시 저장도 `409 MAILBOX_CLOSED`다. 봉인 때 처음 알게 되지 않도록 프론트가 바로 안내한다. 판정 순서: 없는 편지(404 `LETTER_NOT_FOUND`) → 내 편지 아님(403 `NOT_LETTER_OWNER`) → 내 1:1 편지(404) → 봉인됨(409) → 닫힘(409) → 값 검증(400, 아래 순서). 값 검증에 걸리면 아무것도 저장하지 않는다. **[결정]**
+
+값 검증 에러(위에서부터 먼저 걸리는 것)
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 400 | `CONTENT_TOO_LONG` | `content` 1,000자 초과 |
+| 400 | `INVALID_REGION` | `sigunguCode`가 없는 코드 |
+| 400 | `INVALID_ENVELOPE` | `envelopeDesign`이 `[A-Za-z0-9_-]` 1~30자가 아님, `envelopeDecoration`이 `stickers`만 가진 객체가 아니거나 16KB 초과·스티커 50개 초과·스티커 칸 오류, `envelopeImageKey` 모양 오류 |
+| 400 | `INVALID_PHOTO_LAYOUT` | `photoLayout`이 `x`, `y`, `scale` 세 숫자가 아님 |
+| 400 | `INVALID_PHOTO_KEY` / 404 `PHOTO_NOT_UPLOADED` / 400 `PHOTO_MISMATCH` | `photoKey` 검사(아래 사진 올리기) |
+
+참고: `POST /api/letters`의 꾸미기 검증은 `INVALID_ENVELOPE_DECORATION`(객체·16KB만 확인)이고, PATCH는 더 엄격해서 `INVALID_ENVELOPE`다.
 
 ### 사진 올리기 (3단계)
 **[명세] backend#35 반영**
@@ -282,6 +312,8 @@
    { "key": "letters/12/photo/uuid.jpg", "uploadUrl": "https://s3..." }
    ```
    - `purpose`: `LETTER_PHOTO`(본문 사진) 또는 `ENVELOPE_IMAGE`(누끼). **[결정]** 이 두 값으로 고정하고 backend#35에 통보한다.
+   - 에러(모두 `400`, 편지 판정은 404 → 403 → 봉인됨 → 닫힘까지 PATCH와 같고 그 다음. 다만 `PhotoService.editableLetter`는 1:1 편지(마일맵 없음)를 404로 막지 않고 닫힘 검사도 건너뛴다. MVP에서 1:1 편지는 만들 수 없어 실제로는 닿지 않는다): `INVALID_PURPOSE`(`purpose`가 위 두 값이 아님), `UNSUPPORTED_CONTENT_TYPE`(jpeg, png, webp만), `INVALID_CONTENT_LENGTH`(없거나 0 이하), `PHOTO_TOO_LARGE`(5MB 초과). 순서도 이 순서.
+   - `key`는 `letters/{letterId}/(photo|envelope)/{UUID}.{jpg|png|webp}` 모양이다.
    - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
    - 주소는 **60초** 유효, 최대 **5MB**.
 2. `PUT {uploadUrl}`: S3에 파일을 직접 올린다(우리 서버를 거치지 않는다).
@@ -313,7 +345,7 @@
 | 크리스마스(MAILBOX) | 본문, 출발 지역 |
 | 1:1(DISTANCE) | 받는 사람, 본문, 한마디, 출발 지역 (**[확인]** 받는 사람 칸은 이번 V2에서 빠지므로 1:1 작업 때 다시 정함) |
 
-한마디는 값이 있으면 40자 이하.
+한마디는 1:1 편지(`Letter.create`)에서만 쓰고 100자 이하다(`HANMADI_TOO_LONG`). 크리스마스 편지에는 한마디가 없다.
 
 봉인하면 서버가 **한 트랜잭션**으로 한다(둘 중 하나라도 실패하면 모두 되돌린다).
 - `letters`: `status = SEALED`, `sealed_at = 지금`
@@ -327,9 +359,11 @@
 | 400 | `MISSING_FIELDS` | 필수 값이 비었음 |
 | 401 | `NO_SESSION` | 세션 없음 |
 | 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
-| 404 | (없는 편지) | |
+| 404 | `LETTER_NOT_FOUND` | 없는 편지, 또는 내 1:1 편지(남의 1:1 편지는 403) |
 | 409 | `ALREADY_SEALED` | 이미 봉인(두 번 눌렀을 때) |
 | 409 | `MAILBOX_CLOSED` | 쓰는 사이 12/25 0시가 지남 |
+
+판정 순서: 없는 편지(404) → 내 편지 아님(403) → 1:1 편지(404) → 봉인됨(409) → 닫힘(409) → 빈 칸(400 `MISSING_FIELDS`).
 
 ### POST `/api/letters/{letterId}/open` 받은 편지 열기
 세션 필요. 주인이 12/25 0시 이후 한 통씩 연다. 요청 본문 없음. **[명세]**
@@ -361,8 +395,10 @@
 |---|---|---|
 | 401 | `NO_SESSION` | 세션 없음. 관리 링크로 되찾기 안내 |
 | 403 | `NOT_RECIPIENT` | 그 마일맵 주인이 아님 |
-| 404 | (없는 편지) | |
+| 404 | `LETTER_NOT_FOUND` | 없는 편지 또는 배송 없음 |
 | 409 | `NOT_YET_ARRIVED` | 12/25 0시 KST 전 |
+
+판정 순서: 404 → 403 → 409. 응답은 `Cache-Control: no-store`(본문과 읽기 주소가 실린다).
 
 시즌 종료(`CLOSED`) 뒤에 열 수 있는지는 명세에 없다. **[결정]** 12/4 확정: 막지 않는다. `CLOSED` 뒤에도 도착한 편지는 열 수 있다(도착 전 열기만 `NOT_YET_ARRIVED`로 거절). 새 편지 쓰기만 `MAILBOX_CLOSED`로 막는다.
 

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -198,6 +199,16 @@ class LetterControllerTest {
     }
 
     @Test
+    void 세션이_없으면_잘못된_본문보다_401이_먼저다() {
+        given(sessionService.authenticate(isNull())).willThrow(new SessionException(SessionErrorCode.NO_SESSION));
+
+        assertThat(mvc.post().uri("/api/letters").contentType(MediaType.APPLICATION_JSON).content("{깨진").exchange()).hasStatus(401);
+        assertThat(mvc.post().uri("/api/letters").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"" + "가".repeat(1001) + "\"}").exchange()).hasStatus(401);
+        assertThat(mvc.patch().uri("/api/letters/12").contentType(MediaType.APPLICATION_JSON).content("{깨진").exchange()).hasStatus(401);
+    }
+
+    @Test
     void 편지_열기는_200으로_본문을_준다() {
         given(letterOpenService.open(42L, 12L)).willReturn(new LetterOpenService.Opened("커비", "혜지", "SOCK", null, null,
                 "본문", null, null, "11110", "11440", null, null));
@@ -237,5 +248,19 @@ class LetterControllerTest {
 
         assertThat(mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange())
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("NOT_LETTER_OWNER");
+    }
+
+    @Test
+    void 편지_열기와_편지_하나_보기_응답은_캐시하지_않는다() {
+        given(letterOpenService.open(42L, 12L)).willReturn(new LetterOpenService.Opened("커비", "혜지", "SOCK", null, null,
+                "본문", null, null, "11110", "11440", null, null));
+        given(letterViewService.view(42L, 12L)).willReturn(new LetterViewService.View(12L, "커비", "SOCK", null,
+                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null));
+
+        MvcTestResult opened = post("/api/letters/12/open", null);
+        MvcTestResult viewed = mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange();
+
+        assertThat(opened.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(viewed.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
     }
 }

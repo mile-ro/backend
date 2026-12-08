@@ -20,7 +20,7 @@ public class PhotoReadUrls {
 
     public PhotoReadUrls(S3Presigner presigner,
                          @Value("${app.s3.bucket}") String bucket,
-                         @Value("${app.s3.read-url-ttl-seconds:600}") long ttlSeconds) {
+                         @Value("${app.s3.read-url-ttl-seconds:300}") long ttlSeconds) {
         this.presigner = presigner;
         this.bucket = bucket;
         this.ttl = Duration.ofSeconds(ttlSeconds);
