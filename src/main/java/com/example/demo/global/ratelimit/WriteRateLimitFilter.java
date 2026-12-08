@@ -1,0 +1,88 @@
+package com.example.demo.global.ratelimit;
+
+import com.example.demo.global.exception.CommonErrorCode;
+import com.example.demo.global.exception.ErrorResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Clock;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 쓰기 요청(POST · PUT · PATCH · DELETE /api/**)을 IP마다 1분에 N번으로 제한한다. 넘으면 429 TOO_MANY_REQUESTS.
+ * 익명 세션 · 편지를 스크립트로 무한히 만들어 DB · KMS 비용 · 주인 화면을 망가뜨리는 걸 막는 최소 장치.
+ * - 서버 메모리에만 센다(Redis 없음, 12/1 결정). 백엔드가 2개라 실제 한도는 최대 2배 → 넉넉한 안전망 용도
+ * - 휴대폰은 통신사 NAT로 여러 사람이 IP 하나를 같이 쓸 수 있어서 한도를 넉넉히 둔다 (기본 120/분)
+ * - IP는 Caddy가 넣는 X-Forwarded-For 첫 값. 백엔드는 밖에 열려 있지 않아 Caddy를 거친 요청만 온다
+ * - 읽기(GET)는 막지 않는다. 12/25 0시에 모두 몰려 여는 걸 막으면 안 돼서
+ */
+@Component
+public class WriteRateLimitFilter extends OncePerRequestFilter {
+
+    private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    private static final int MAX_TRACKED_IPS = 50_000; // 메모리 상한. 넘으면 지난 분 기록을 비운다
+
+    private final boolean enabled;
+    private final int limitPerMinute;
+    private final Clock clock;
+    private final ObjectMapper objectMapper;
+    private final Map<String, Window> windows = new ConcurrentHashMap<>();
+
+    public WriteRateLimitFilter(@Value("${app.rate-limit.enabled:true}") boolean enabled,
+                                @Value("${app.rate-limit.writes-per-minute:120}") int limitPerMinute,
+                                ObjectProvider<Clock> clock, ObjectMapper objectMapper) {
+        this.enabled = enabled;
+        this.limitPerMinute = limitPerMinute;
+        this.clock = clock.getIfAvailable(Clock::systemUTC); // @WebMvcTest 조각에는 ClockConfig가 없어서
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !enabled || !WRITE_METHODS.contains(request.getMethod()) || !request.getRequestURI().startsWith("/api/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        long minute = clock.millis() / 60_000;
+        if (windows.size() > MAX_TRACKED_IPS) windows.values().removeIf(w -> w.minute < minute);
+
+        Window w = windows.compute(clientIp(request), (ip, old) -> old == null || old.minute != minute ? new Window(minute) : old);
+        if (w.count.incrementAndGet() > limitPerMinute) {
+            response.setStatus(429);
+            response.setHeader("Retry-After", String.valueOf(60 - (clock.millis() / 1000) % 60));
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding("UTF-8");
+            objectMapper.writeValue(response.getWriter(), ErrorResponse.of(CommonErrorCode.TOO_MANY_REQUESTS));
+            return;
+        }
+        chain.doFilter(request, response);
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) return forwarded.split(",")[0].trim();
+        return request.getRemoteAddr();
+    }
+
+    private static final class Window {
+        final long minute;
+        final AtomicInteger count = new AtomicInteger();
+
+        Window(long minute) {
+            this.minute = minute;
+        }
+    }
+}
