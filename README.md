@@ -25,7 +25,7 @@
 
 | 도구 | 버전 | 용도 |
 | --- | --- | --- |
-| JDK | 25 | 빌드·실행 (Gradle toolchain이 맞춰 줍니다) |
+| JDK | 25 | 빌드·실행. 직접 설치해야 합니다 (Gradle이 자동으로 내려받지 않습니다) |
 | Docker | 최신 | 로컬 DB, 테스트(Testcontainers) |
 
 PostgreSQL을 따로 설치하지 않아도 됩니다. 아래 명령으로 Docker에 띄웁니다.
@@ -53,8 +53,8 @@ export SWAGGER_ENABLED=true
 확인:
 
 ```bash
-curl http://localhost:8080/actuator/health        # "status":"UP"
-open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=true일 때)
+curl http://localhost:8080/actuator/health        # 응답에 "status":"UP"이 있으면 정상
+open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=true일 때, /api/swagger-ui/index.html로 이동)
 ```
 
 > 더미 AWS 값으로는 사진 업로드와 편지 암호화·복호화처럼 실제 S3·KMS를 부르는 기능은 동작하지 않습니다. 이 기능까지 써 보려면 본인 AWS 계정의 버킷과 KMS 키, 자격 증명(`AWS_PROFILE` 등)이 필요합니다.
@@ -66,8 +66,8 @@ open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=
 | 이름 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `SPRING_DATASOURCE_URL` | O | - | JDBC 주소. 예: `jdbc:postgresql://localhost:5432/milero` |
-| `SPRING_DATASOURCE_USERNAME` | O | - | DB 사용자 |
-| `SPRING_DATASOURCE_PASSWORD` | O | - | DB 비밀번호 |
+| `SPRING_DATASOURCE_USERNAME` | O | - | DB 사용자. 없으면 DB가 접속을 거절해 기동에 실패합니다 |
+| `SPRING_DATASOURCE_PASSWORD` | O | - | DB 비밀번호. 없으면 DB가 접속을 거절해 기동에 실패합니다 |
 | `S3_BUCKET` | O | - | 사진 버킷 이름. 없으면 앱이 뜨지 않습니다 |
 | `KMS_KEY_ID` | O | - | 편지 암호화 KMS 키 ID 또는 alias. 없으면 앱이 뜨지 않습니다 |
 | `S3_REGION` | | `ap-northeast-2` | S3 리전 |
@@ -75,6 +75,8 @@ open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=
 | `MANAGE_LINK_URL_PREFIX` | | `https://milero.kr/m/` | 관리 링크 앞부분. 뒤에 토큰이 붙습니다 |
 | `SHARE_LINK_URL_PREFIX` | | `https://milero.kr/c/` | 공유 링크 앞부분. 뒤에 마일맵 ID가 붙습니다 |
 | `SWAGGER_ENABLED` | | `false` | `true`면 Swagger UI와 `/api/docs`를 엽니다. 운영에서는 끕니다 |
+| `SESSION_COOKIE_SECURE` | | `true` | 세션 쿠키 Secure 속성. http로 로컬 확인할 때만 `false` |
+| `SERVER_PORT` | | `8080` | 8080이 사용 중일 때 바꿉니다 |
 | `RATE_LIMIT_ENABLED` | | `true` | 쓰기 요청 IP당 횟수 제한 |
 | `RATE_LIMIT_WRITES_PER_MINUTE` | | `120` | IP당 분당 쓰기 한도. 넘으면 429 |
 
