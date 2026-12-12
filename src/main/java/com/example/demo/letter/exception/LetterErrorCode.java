@@ -8,7 +8,8 @@ import org.springframework.http.HttpStatus;
 public enum LetterErrorCode implements ErrorCode {
     SENDER_REQUIRED("보낸 사람은 필수입니다."),
     NICKNAME_REQUIRED("닉네임은 필수입니다."),
-    NICKNAME_TOO_LONG("닉네임은 20자 이하여야 합니다."),
+    NICKNAME_TOO_LONG("닉네임은 10자 이하여야 합니다."),
+    INVALID_NICKNAME("닉네임에 쓸 수 없는 글자가 있습니다."),
     HANMADI_REQUIRED("한마디는 필수입니다."),
     HANMADI_TOO_LONG("한마디는 100자 이하여야 합니다."),
     INVALID_SIGUNGU_CODE("시군구 코드는 5자리 숫자여야 합니다."),

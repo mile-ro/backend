@@ -53,9 +53,9 @@ class LetterTest {
 
         @Test
         void 닉네임과_한마디가_경계_길이면_생성된다() {
-            Letter letter = Letter.create(SENDER, "가".repeat(20), "나".repeat(100), null, null, CREATED_AT);
+            Letter letter = Letter.create(SENDER, "가".repeat(10), "나".repeat(100), null, null, CREATED_AT);
 
-            assertThat(letter.getSenderNickname()).hasSize(20);
+            assertThat(letter.getSenderNickname()).hasSize(10);
             assertThat(letter.getHanmadi()).hasSize(100);
         }
 
@@ -74,8 +74,8 @@ class LetterTest {
         }
 
         @Test
-        void 닉네임이_20자를_넘으면_NICKNAME_TOO_LONG() {
-            assertCode(() -> Letter.create(SENDER, "가".repeat(21), "안녕", null, null, CREATED_AT),
+        void 닉네임이_10자를_넘으면_NICKNAME_TOO_LONG() {
+            assertCode(() -> Letter.create(SENDER, "가".repeat(11), "안녕", null, null, CREATED_AT),
                     LetterErrorCode.NICKNAME_TOO_LONG);
         }
 
@@ -202,10 +202,10 @@ class LetterTest {
         }
 
         @Test
-        void 닉네임은_20자까지_허용하고_21자는_거절한다() {
-            assertThat(Letter.createMailbox(SENDER, "가".repeat(20), map, null, null, CREATED_AT).getSenderNickname())
-                    .hasSize(20);
-            assertCode(() -> Letter.createMailbox(SENDER, "가".repeat(21), map, null, null, CREATED_AT),
+        void 닉네임은_10자까지_허용하고_11자는_거절한다() {
+            assertThat(Letter.createMailbox(SENDER, "가".repeat(10), map, null, null, CREATED_AT).getSenderNickname())
+                    .hasSize(10);
+            assertCode(() -> Letter.createMailbox(SENDER, "가".repeat(11), map, null, null, CREATED_AT),
                     LetterErrorCode.NICKNAME_TOO_LONG);
         }
 
@@ -252,18 +252,20 @@ class LetterTest {
         }
 
         @Test
-        void 닉네임은_20자까지_바꿀_수_있다() {
+        void 닉네임은_10자까지_바꿀_수_있다() {
             Letter letter = mailbox();
 
-            letter.changeNickname("가".repeat(20), SEALED_AT);
+            letter.changeNickname("가".repeat(10), SEALED_AT);
 
-            assertThat(letter.getSenderNickname()).hasSize(20);
+            assertThat(letter.getSenderNickname()).hasSize(10);
         }
 
         @Test
-        void 빈_닉네임과_21자_닉네임은_거절한다() {
+        void 빈_닉네임과_11자_닉네임과_제어문자는_거절한다() {
             assertCode(() -> mailbox().changeNickname(" ", SEALED_AT), LetterErrorCode.NICKNAME_REQUIRED);
-            assertCode(() -> mailbox().changeNickname("가".repeat(21), SEALED_AT), LetterErrorCode.NICKNAME_TOO_LONG);
+            assertCode(() -> mailbox().changeNickname("가".repeat(11), SEALED_AT), LetterErrorCode.NICKNAME_TOO_LONG);
+            assertCode(() -> mailbox().changeNickname("산타\u0000", SEALED_AT), LetterErrorCode.INVALID_NICKNAME);
+            assertCode(() -> mailbox().changeNickname("산타\n루돌프", SEALED_AT), LetterErrorCode.INVALID_NICKNAME);
         }
     }
 

@@ -30,9 +30,10 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Letter {
 
-    private static final int NICKNAME_MAX = 20;
+    private static final int NICKNAME_MAX = 10; // 화면 입력칸과 같게. DB 칸(VARCHAR(20))은 그대로
     private static final int HANMADI_MAX = 100;
     private static final Pattern SIGUNGU_CODE = Pattern.compile("^\\d{5}$");
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
     private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-f]{64}$");
 
     @Id
@@ -136,11 +137,12 @@ public class Letter {
         return letter;
     }
 
-    /** 닉네임 다시 뽑기. 봉인 전에만 바꿀 수 있다. */
+    /** 닉네임 바꾸기(다시 뽑기 · 직접 입력). 봉인 전에만 바꿀 수 있다. */
     public void changeNickname(String senderNickname, Instant now) {
         if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
         if (senderNickname == null || senderNickname.isBlank()) throw new LetterException(NICKNAME_REQUIRED);
         if (senderNickname.length() > NICKNAME_MAX) throw new LetterException(NICKNAME_TOO_LONG);
+        if (CONTROL.matcher(senderNickname).find()) throw new LetterException(INVALID_NICKNAME); // 지도 핀에 평문으로 보여서 NUL 같은 제어문자는 받지 않는다
         if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
         this.senderNickname = senderNickname;
         this.updatedAt = now;
