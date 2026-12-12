@@ -507,6 +507,51 @@ class LetterServiceDbTest {
         verify(cipher, never()).encrypt(anyString());
     }
 
+    private static LetterService.Patch nicknamePatch(String nickname, String content) {
+        return new LetterService.Patch(content, null, null, null, null, null, null, nickname);
+    }
+
+    @Test
+    void 직접_적은_닉네임은_앞뒤_공백을_빼고_저장한다() {
+        Long id = draft();
+
+        service.saveDraft(friend, id, nicknamePatch("  산타할아버지 ", null));
+
+        assertThat(column("sender_nickname", id)).isEqualTo("산타할아버지");
+    }
+
+    @Test
+    void 닉네임_칸이_없으면_뽑힌_이름이_그대로다() {
+        Long id = draft();
+        String before = column("sender_nickname", id);
+
+        service.saveDraft(friend, id, patch(null, null, null, "11110"));
+
+        assertThat(column("sender_nickname", id)).isEqualTo(before);
+    }
+
+    @Test
+    void 닉네임이_비었거나_10자를_넘거나_제어문자면_400이고_다른_칸도_저장하지_않는다() {
+        Long id = draft();
+        String before = column("sender_nickname", id);
+
+        assertCode(() -> service.saveDraft(friend, id, nicknamePatch("   ", null)), LetterErrorCode.NICKNAME_REQUIRED);
+        assertCode(() -> service.saveDraft(friend, id, nicknamePatch("", null)), LetterErrorCode.NICKNAME_REQUIRED);
+        assertCode(() -> service.saveDraft(friend, id, nicknamePatch("가".repeat(11), null)), LetterErrorCode.NICKNAME_TOO_LONG);
+        assertCode(() -> service.saveDraft(friend, id, nicknamePatch("산타\u0000", null)), LetterErrorCode.INVALID_NICKNAME);
+        service.saveDraft(friend, id, nicknamePatch("가".repeat(10), null)); // 10자는 된다
+        assertThat(column("sender_nickname", id)).isEqualTo("가".repeat(10));
+        assertThat(before).isNotEqualTo("가".repeat(10));
+    }
+
+    @Test
+    void 봉인한_편지는_닉네임도_못_바꾼다() {
+        Long id = fullDraft();
+        service.seal(friend, id);
+
+        assertCode(() -> service.saveDraft(friend, id, nicknamePatch("산타", null)), LetterErrorCode.ALREADY_SEALED);
+    }
+
     @Test
     void 본문은_복호화한_기존_데이터에_병합해_다시_암호화한다() {
         Long id = draft();

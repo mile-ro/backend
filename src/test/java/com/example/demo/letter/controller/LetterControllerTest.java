@@ -146,7 +146,8 @@ class LetterControllerTest {
     void 임시_저장은_204이고_보낸_칸만_서비스로_넘긴다() {
         MvcTestResult result = patch("/api/letters/12", """
                 {"content":"본문","photoLayout":{"x":0.1,"y":0.2,"scale":1},"envelopeDesign":"SOCK",
-                 "envelopeDecoration":{"stickers":[]},"envelopeImageKey":"letters/12/envelope/a.png","sigunguCode":"11110"}""");
+                 "envelopeDecoration":{"stickers":[]},"envelopeImageKey":"letters/12/envelope/a.png","sigunguCode":"11110",
+                 "senderNickname":"산타할아버지"}""");
 
         assertThat(result).hasStatus(204);
         var captor = org.mockito.ArgumentCaptor.forClass(LetterService.Patch.class);
@@ -157,6 +158,7 @@ class LetterControllerTest {
         assertThat(p.envelopeDesign()).isEqualTo("SOCK");
         assertThat(p.envelopeImageKey()).isEqualTo("letters/12/envelope/a.png");
         assertThat(p.sigunguCode()).isEqualTo("11110");
+        assertThat(p.senderNickname()).isEqualTo("산타할아버지");
         assertThat(p.photoLayout().get("scale").asInt()).isEqualTo(1);
     }
 
