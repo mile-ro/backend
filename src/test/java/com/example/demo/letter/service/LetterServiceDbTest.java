@@ -545,6 +545,22 @@ class LetterServiceDbTest {
     }
 
     @Test
+    void 닉네임이_잘못되면_같이_보낸_본문과_지역과_오브제도_저장하지_않는다() {
+        Long id = draft();
+        String before = column("sender_nickname", id);
+
+        assertCode(() -> service.saveDraft(friend, id,
+                        new LetterService.Patch("같이 보낸 본문", null, "MILO_SANTA", null, null, "11110", null, "가".repeat(11))),
+                LetterErrorCode.NICKNAME_TOO_LONG);
+
+        assertThat(column("sender_nickname", id)).isEqualTo(before);
+        assertThat(column("departure_sigungu_code", id)).isNull();
+        assertThat(column("letter_data::text", id)).isNull();
+        assertThat(column("envelope::text", id)).contains("SOCK").doesNotContain("MILO_SANTA");
+        verify(cipher, never()).encrypt(anyString());
+    }
+
+    @Test
     void 봉인한_편지는_닉네임도_못_바꾼다() {
         Long id = fullDraft();
         service.seal(friend, id);
