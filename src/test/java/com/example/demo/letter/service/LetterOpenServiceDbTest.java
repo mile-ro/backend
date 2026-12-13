@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import com.example.demo.TestcontainersConfiguration;
+import com.example.demo.reward.domain.RewardRules;
+import com.example.demo.reward.service.RewardService;
 import com.example.demo.delivery.domain.Delivery;
 import com.example.demo.delivery.repository.DeliveryRepository;
 import com.example.demo.letter.domain.Letter;
@@ -40,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** 실제 Postgres에서 편지 열기의 권한·시간 판정과 first_opened_at 기록을 확인한다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({TestcontainersConfiguration.class, LetterOpenService.class, LetterOpenServiceDbTest.Json.class})
+@Import({TestcontainersConfiguration.class, LetterOpenService.class, RewardService.class, LetterOpenServiceDbTest.Json.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class LetterOpenServiceDbTest {
 
@@ -88,6 +90,7 @@ class LetterOpenServiceDbTest {
 
     @AfterEach
     void tearDown() {
+        jdbc.update("DELETE FROM reward_grants");
         jdbc.update("DELETE FROM deliveries");
         jdbc.update("DELETE FROM letters");
         jdbc.update("DELETE FROM maps");
@@ -116,6 +119,11 @@ class LetterOpenServiceDbTest {
         assertThat(o.arrivedAt().toString()).isEqualTo("2026-12-25T00:00+09:00"); // KST 오프셋으로 나간다
         assertThat(o.departedAt().getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
         assertThat(firstOpenedAt()).isEqualTo(OPENS_AT);
+        // 첫 개봉이라 출발 지역의 종류 보상이 지급되고 기록이 남는다
+        int kind = RewardRules.kindOf("11110");
+        assertThat(o.rewardKind()).isEqualTo(kind);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reward_grants WHERE user_id = ? AND reward_kind = ?",
+                Integer.class, owner.getId(), String.valueOf(kind))).isEqualTo(1);
     }
 
     @Test
@@ -124,7 +132,10 @@ class LetterOpenServiceDbTest {
         service.open(owner.getId(), letterId);
         when(clock.instant()).thenReturn(OPENS_AT.plusSeconds(3600));
 
-        assertThat(service.open(owner.getId(), letterId).content()).isEqualTo("메리 크리스마스");
+        LetterOpenService.Opened again = service.open(owner.getId(), letterId);
+
+        assertThat(again.content()).isEqualTo("메리 크리스마스");
+        assertThat(again.rewardKind()).isNull(); // 두 번째 개봉에는 보상이 없다
         assertThat(firstOpenedAt()).isEqualTo(OPENS_AT);
     }
 

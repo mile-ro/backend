@@ -6,7 +6,7 @@ CREATE TABLE reward_grants (
     grant_id    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id     BIGINT       NOT NULL REFERENCES users (user_id),
     reward_kind VARCHAR(32)  NOT NULL,
-    letter_id   BIGINT       REFERENCES letters (letter_id),
+    letter_id   BIGINT       REFERENCES letters (letter_id) ON DELETE SET NULL,
     granted_at  TIMESTAMPTZ  NOT NULL,
     CONSTRAINT reward_grants_user_kind_uq UNIQUE (user_id, reward_kind)
 );
