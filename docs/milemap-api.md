@@ -196,6 +196,39 @@
 - 링크 앞부분은 환경 변수 `MANAGE_LINK_URL_PREFIX`(기본 `https://milero.kr/m/`).
 - 관리 링크 「다시 보기」는 없다(서버에 원문이 없다).
 
+### GET `/api/milemaps/{milemapId}/landmarks` 장식 배치 보기 **[결정: 주인 전용, 별도 API]**
+세션 필요. 주인만 읽는다. 저장한 적이 없으면 빈 배치를 준다.
+
+응답 `200`
+```json
+{
+  "placements": { "0": { "code": "11110", "site": 3, "turn": 1 } },
+  "grown": ["0"]
+}
+```
+- `placements`: 키는 랜드마크 종류(`"0"`~`"3"`). 값은 시군구 코드(`code`), 격자 칸 번호(`site`, 없으면 `null`), 90도 회전 횟수(`turn`, 0~3).
+- `grown`: 한 번이라도 놓아서 자란 종류. 회수해도 남는다.
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `NOT_MAILBOX_OWNER` | 주인이 아님 |
+| 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
+
+### PUT `/api/milemaps/{milemapId}/landmarks` 장식 배치 저장 **[결정: 전체 덮어쓰기]**
+세션 필요. 주인만 쓴다. 본문은 GET 응답과 같은 모양이고, 저장된 값이 통째로 바뀐다.
+
+응답 `200`: 저장된 배치(GET과 같은 모양).
+
+검증: 종류는 `"0"`~`"3"`만, `code`는 5자리 숫자, `site`는 0~999 또는 `null`, `turn`은 0~3, `grown`은 중복 없는 종류 목록.
+
+| 코드 | code | 의미 |
+|---|---|---|
+| 400 | `LANDMARK_LAYOUT_INVALID` | 위 검증에 걸림. 아무것도 저장되지 않음 |
+| 401 | `NO_SESSION` | 세션 없음 |
+| 403 | `NOT_MAILBOX_OWNER` | 주인이 아님 |
+| 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
+
 ---
 
 ## 3. 편지
