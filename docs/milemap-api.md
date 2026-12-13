@@ -214,6 +214,7 @@
 { "letterId": 12, "senderNickname": "커비" }
 ```
 - 닉네임은 서버가 닉네임 풀(25개: 커비, 소니, 미니, 감자, 신지, 에디, 카일, 카티, 해나, 훈, 데이빗, 미아, 옴마, 감야, 우찬, 카본, 상현, 지니, 뚜뚜, 쳇쳇, 스카이, 테리, 도리, 로보, 아크)에서 같은 마일맵 안에서 아직 안 쓰인 이름을 무작위로 뽑는다. 풀을 다 쓰면(26통째부터) 이미 쓰인 이름에서 다시 뽑는다(번호는 붙이지 않음, 이름이 겹칠 수 있음). 고유 인덱스 `letters_map_nickname_uq`는 이 때문에 V5에서 삭제했다. **[결정 F4, 12/4 닉네임 풀·이름만·중복 허용으로 변경]**
+- 뽑힌 이름 대신 쓰는 사람이 직접 적은 이름으로 바꿀 수도 있다(임시 저장 `PATCH`의 `senderNickname`, 1~10자). 직접 적은 이름은 풀과 상관없이 겹쳐도 된다. (backend#73)
 - 이미 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 `200`으로 돌려준다(새로 만들면 `201`). **[결정 Q5]**
 - 구현 메모(#7): 상태 코드는 `ErrorCode.status()`로 정한다(기본 400, `LetterErrorCode`에서 403/404/409 지정). `milemapId`가 UUID 형식이 아니어도 `404 MAILBOX_NOT_FOUND`. 닉네임 다시 뽑기(`POST /api/letters/{id}/nickname`)도 세션 필수이며 PATCH와 같은 판정 순서다: 없는 편지 `404 LETTER_NOT_FOUND` → 내 편지 아님 `403 NOT_LETTER_OWNER` → 내 1:1 편지 `404 LETTER_NOT_FOUND` → 봉인됨 `409 ALREADY_SEALED` → 12/25 0시 이후 `409 MAILBOX_CLOSED`.
 - 구현 메모(#7 보강): 같은 사용자가 같은 마일맵에 쓰던 초안(DRAFT)은 DB가 하나만 허용한다(V6, 부분 고유 인덱스 `letters_one_draft_per_map_uq`). 동시에 두 번 불러도 초안은 하나이고 나머지는 그 초안을 `200`으로 받는다. 봉인한 뒤에는 다시 쓸 수 있다. `envelopeDecoration`은 JSON 객체이고 16KB 이하여야 하며 아니면 `400 INVALID_ENVELOPE_DECORATION`(JSON `null`은 「없음」). 닉네임 다시 뽑기는 풀을 다 쓴 마일맵에서도 지금 이름은 다시 주지 않는다. 같은 마일맵에서 여러 명이 동시에 요청하면 풀이 안 찼어도 같은 이름이 나올 수 있다(V5로 고유 인덱스를 없앤 결과).
@@ -277,6 +278,7 @@
 | `envelopeImageKey` | 누끼 이미지 키. 업로드 URL 응답의 `key`(예: `letters/12/envelope/<UUID>.png`)를 넣는다 | `letters.envelope`(평문) **[결정 F6]** |
 | `sigunguCode` | 출발 지역(5자리) | `letters.departure_sigungu_code` |
 | `photoLayout` | `{ "x":0.1, "y":0.2, "scale":1.2 }` | `letter_data`(암호화) **[결정 F7]** |
+| `senderNickname` | 직접 적은 닉네임. 앞뒤 공백을 빼고 1~10자, 제어문자 불가. 랜덤 뽑기(`POST …/nickname`)와 같은 칸을 바꾼다 (backend#73) | `letters.sender_nickname` |
 
 - `envelopeImageKey`는 정규식 `^letters/{letterId}/envelope/[A-Za-z0-9-]{1,64}\.(jpg|png|webp)$`만 검사한다. 다른 편지의 키나 다른 모양이면 `400 INVALID_ENVELOPE`. 서버가 발급한 키인지, S3에 실제로 있는지는 확인하지 않는다(`photoKey`와 다름). 그래서 업로드 URL로 받은 키가 아니어도 저장은 되지만, 읽기 URL은 업로드 URL로 받은 키(`PhotoStorage`의 KEY 정규식: 이름이 UUID)에만 만들어진다. 그 밖의 키는 `envelopeImageUrl`이 `null`이다. **[결정 F6]**
 - `envelope` 저장 모양 **[결정 F6]**
@@ -297,6 +299,9 @@
 | 400 | `INVALID_ENVELOPE` | `envelopeDesign`이 `[A-Za-z0-9_-]` 1~30자가 아님, `envelopeDecoration`이 `stickers`만 가진 객체가 아니거나 16KB 초과·스티커 50개 초과·스티커 칸 오류, `envelopeImageKey` 모양 오류 |
 | 400 | `INVALID_PHOTO_LAYOUT` | `photoLayout`이 `x`, `y`, `scale` 세 숫자가 아님 |
 | 400 | `INVALID_PHOTO_KEY` / 404 `PHOTO_NOT_UPLOADED` / 400 `PHOTO_MISMATCH` | `photoKey` 검사(아래 사진 올리기) |
+| 400 | `NICKNAME_REQUIRED` | `senderNickname`이 빈 값이거나 공백만 |
+| 400 | `NICKNAME_TOO_LONG` | `senderNickname` 10자 초과 |
+| 400 | `INVALID_NICKNAME` | `senderNickname`에 제어문자(NUL 등) |
 
 참고: `POST /api/letters`의 꾸미기 검증은 `INVALID_ENVELOPE_DECORATION`(객체·16KB만 확인)이고, PATCH는 더 엄격해서 `INVALID_ENVELOPE`다.
 

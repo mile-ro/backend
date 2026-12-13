@@ -154,7 +154,8 @@ public class OpenApiConfig {
                 """, C02, A08));
         SPECS.put("PATCH /api/letters/{letterId}", new Spec("편지 임시 저장", Auth.REQUIRED, """
                 **보낸 칸만** 바뀐다. 성공은 204(본문 없음). 본문·사진 위치·사진 키는 암호화되어 저장되고, 봉투·출발 지역은 평문이다.
-                `photoKey`는 `letters/{letterId}/photo/…`만 받고 S3에 실제로 올라가 있어야 한다. 판정 순서: 없음 → 내 편지 아님 → 봉인됨 → 닫힘 → 값 검증.
+                `photoKey`는 `letters/{letterId}/photo/…`만 받고 S3에 실제로 올라가 있어야 한다. `senderNickname`은 직접 적은 닉네임(앞뒤 공백을 빼고 1~10자).
+                판정 순서: 없음 → 내 편지 아님 → 봉인됨 → 닫힘 → 값 검증 → 닉네임.
 
                 | 상태 | code | 의미 |
                 |---|---|---|
@@ -165,6 +166,7 @@ public class OpenApiConfig {
                 | 400 | `INVALID_PHOTO_LAYOUT` | 사진 위치가 `{x,y,scale}`이 아님 |
                 | 400 | `INVALID_PHOTO_KEY` | 이 편지의 사진 폴더 key가 아님 |
                 | 400 | `PHOTO_MISMATCH` | 올라간 파일이 허용 조건과 다름 |
+                | 400 | `NICKNAME_REQUIRED` / `NICKNAME_TOO_LONG` / `INVALID_NICKNAME` | 닉네임이 비었음 / 10자 초과 / 제어문자 있음 |
                 | 401 | `NO_SESSION` | 세션 없음 |
                 | 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
                 | 404 | `LETTER_NOT_FOUND` / `PHOTO_NOT_UPLOADED` | 없는 편지 / 올라가지 않은 사진 |

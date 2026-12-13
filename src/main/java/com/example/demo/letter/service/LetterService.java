@@ -97,10 +97,16 @@ public class LetterService {
 
     /** PATCH 본문. 보낸 칸(null이 아닌 칸)만 바뀐다. */
     public record Patch(String content, JsonNode photoLayout, String envelopeDesign,
-                        JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey) {
+                        JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey,
+                        String senderNickname) {
         public Patch(String content, JsonNode photoLayout, String envelopeDesign,
                      JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode) {
-            this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, null);
+            this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, null, null);
+        }
+
+        public Patch(String content, JsonNode photoLayout, String envelopeDesign,
+                     JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey) {
+            this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, photoKey, null);
         }
 
         public Patch { // JSON null은 NullNode로 들어오므로 「안 보냄」과 같게 본다
@@ -111,7 +117,7 @@ public class LetterService {
 
     /**
      * 편지 임시 저장. 본문·사진 위치는 letter_data(암호화)에 병합하고, 봉투와 출발 지역은 평문 칸에 쓴다.
-     * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED) → 값 검증(400). 검증에 걸리면 아무것도 저장하지 않는다.
+     * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED) → 값 검증(400) → 닉네임(400). 검증에 걸리면 아무것도 저장하지 않는다.
      */
     @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
@@ -119,6 +125,7 @@ public class LetterService {
         requireEditableMailboxLetter(userId, letter);
 
         validate(letterId, p);
+        if (p.senderNickname() != null) letter.changeNickname(p.senderNickname().strip(), clock.instant()); // 직접 적은 닉네임(빈 값 · 10자 초과면 400, 같은 트랜잭션이라 아무것도 저장 안 됨)
         letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),
                 p.sigunguCode(), clock.instant());
     }
