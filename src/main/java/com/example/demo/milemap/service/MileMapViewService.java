@@ -2,6 +2,8 @@ package com.example.demo.milemap.service;
 
 import static com.example.demo.milemap.exception.MileMapErrorCode.MAILBOX_NOT_FOUND;
 
+import com.example.demo.delivery.domain.Delivery;
+import com.example.demo.delivery.repository.DeliveryRepository;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.domain.LetterStatus;
 import com.example.demo.letter.repository.LetterRepository;
@@ -15,7 +17,10 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,12 +37,14 @@ public class MileMapViewService {
 
     private final MileMapRepository mileMaps;
     private final LetterRepository letters;
+    private final DeliveryRepository deliveries;
     private final PhotoReadUrls photoReadUrls;
     private final ObjectMapper json;
     private final Clock clock;
 
     public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
-                      String departureSigunguCode, OffsetDateTime departedAt) {}
+                      String departureSigunguCode, OffsetDateTime departedAt,
+                      OffsetDateTime arrivedAt, OffsetDateTime openedAt) {}
 
     public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
                        String ownerSigunguCode, List<Pin> pins, boolean isOwner) {}
@@ -58,13 +65,19 @@ public class MileMapViewService {
         Instant now = clock.instant();
         MileMapStatus status = MileMapStatus.of(now, map.getOpensAt(), counted.size(), opened);
 
-        List<Pin> pins = counted.stream().map(l -> toPin(l, isOwner)).toList();
+        Map<Long, Delivery> deliveryByLetter = counted.isEmpty() ? Map.of()
+                : deliveries.findByLetterIdIn(counted.stream().map(Letter::getId).toList()).stream()
+                        .collect(Collectors.toMap(d -> d.getLetter().getId(), Function.identity()));
+        List<Pin> pins = counted.stream().map(l -> toPin(l, isOwner, deliveryByLetter.get(l.getId()), now)).toList();
         return new View(map.getPublicId(), map.getName(), status, counted.size(),
                 map.getHomeSigunguCode(), pins, isOwner);
     }
 
-    /** 친구에게는 편지 번호를 주지 않는다(편지 열기는 주인만). 나머지는 지도에 보이는 평문 정보. */
-    private Pin toPin(Letter letter, boolean isOwner) {
+    /**
+     * 친구에게는 편지 번호와 열람 여부를 주지 않는다(편지 열기는 주인만). 나머지는 지도에 보이는 평문 정보.
+     * arrivedAt은 이미 도착한 편지에만 값이 있다(아직 가는 중이면 null). 프론트는 null이면 이동 중으로 그린다.
+     */
+    private Pin toPin(Letter letter, boolean isOwner, Delivery delivery, Instant now) {
         JsonNode envelope = parseEnvelope(letter.getEnvelope());
         return new Pin(
                 isOwner ? letter.getId() : null,
@@ -72,7 +85,14 @@ public class MileMapViewService {
                 textOrNull(envelope, "design"),
                 photoReadUrls.urlOrNull(textOrNull(envelope, "envelopeImageKey")),
                 letter.getDepartureSigunguCode(),
-                letter.getSealedAt().atZone(KST).toOffsetDateTime());
+                letter.getSealedAt().atZone(KST).toOffsetDateTime(),
+                arrived(delivery, now) ? delivery.getArrivedAt().atZone(KST).toOffsetDateTime() : null,
+                isOwner && letter.getFirstOpenedAt() != null
+                        ? letter.getFirstOpenedAt().atZone(KST).toOffsetDateTime() : null);
+    }
+
+    private static boolean arrived(Delivery delivery, Instant now) {
+        return delivery != null && !now.isBefore(delivery.getArrivedAt());
     }
 
     private JsonNode parseEnvelope(String envelope) {
