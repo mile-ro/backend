@@ -204,7 +204,9 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
       "envelopeDesign": "SOCK",
       "envelopeImageUrl": "https://s3...",
       "departureSigunguCode": "26350",
-      "departedAt": "2026-12-03T21:10:00+09:00"
+      "departedAt": "2026-12-03T21:10:00+09:00",
+      "arrivedAt": "2026-12-24T09:00:00+09:00",
+      "openedAt": null
     }
   ],
   "isOwner": true,
@@ -213,7 +215,9 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 ```
 - `pins`와 `letterCount`는 **센 대상 편지**만 포함한다.
 - `envelopeImageUrl`: 누끼 이미지가 있을 때만 값이 있고, 없으면 `null`. 짧게 유효한 S3 읽기 주소다. **[명세]**
-- 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`.
+- `pins[].arrivedAt`: 이미 도착한 편지에만 값이 있고(도착 시각, KST), 아직 가는 중이거나 배송 기록이 없으면 `null`. 프론트는 `null`이면 이동 중으로 그린다.
+- `pins[].openedAt`: 주인이 처음 연 시각(KST). 안 열었으면 `null`. 주인에게만 주고 친구에게는 항상 `null`.
+- 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`, `pins[].openedAt=null`.
 - 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
 - `404` 없는 마일맵.
 - 구현 메모(#38): 컨트롤러는 `@LoginUser(required = false)`로 받는다. 쿠키가 없으면 세션을 조회하지 않고, 만료·폐기된 쿠키도 `401`이 아니라 친구(`isOwner=false`)로 본다. 핀은 봉인한 순서(`sealed_at`). `departedAt`은 봉인 시각(KST, `+09:00`). `envelopeDesign`·`envelopeImageUrl`은 `letters.envelope`의 `design`·`envelopeImageKey`에서 만들고, 읽기 주소는 presigned GET 10분(`app.s3.read-url-ttl-seconds`). 응답은 `Cache-Control: no-store`.

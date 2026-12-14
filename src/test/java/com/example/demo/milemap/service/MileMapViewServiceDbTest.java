@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
 import com.example.demo.TestcontainersConfiguration;
+import com.example.demo.delivery.domain.Delivery;
+import com.example.demo.delivery.repository.DeliveryRepository;
 import com.example.demo.global.token.OpaqueTokens;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.repository.LetterRepository;
@@ -62,6 +64,7 @@ class MileMapViewServiceDbTest {
     @Autowired UserRepository users;
     @Autowired MileMapRepository mileMaps;
     @Autowired LetterRepository letters;
+    @Autowired DeliveryRepository deliveries;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean Clock clock;
     @MockitoBean PhotoReadUrls photoReadUrls;
@@ -80,6 +83,7 @@ class MileMapViewServiceDbTest {
 
     @AfterEach
     void tearDown() {
+        jdbc.update("DELETE FROM deliveries");
         jdbc.update("DELETE FROM letters");
         jdbc.update("DELETE FROM maps");
         jdbc.update("DELETE FROM users");
@@ -157,6 +161,36 @@ class MileMapViewServiceDbTest {
         assertThat(pin.departureSigunguCode()).isEqualTo("26350");
         // AssertJ는 OffsetDateTime을 시각으로만 비교해서, +09:00으로 나가는지는 문자열로 확인한다.
         assertThat(pin.departedAt()).hasToString("2026-12-03T21:10+09:00");
+    }
+
+    /** 이 편지가 arrivedAt에 도착하도록 배송을 만든다. 받는 사람은 주인(혜지)이다. */
+    private void deliver(Letter letter, Instant arrivedAt) {
+        deliveries.save(Delivery.create(letter, hyeji, "11440", arrivedAt, NOW));
+    }
+
+    @Test
+    void 도착한_편지만_arrivedAt이_있고_가는_중이거나_배송이_없으면_null이다() {
+        Letter arrived = sealed("커비", NOW.minusSeconds(30));
+        Letter onTheWay = sealed("소니", NOW.minusSeconds(20));
+        sealed("우찬", NOW.minusSeconds(10)); // 배송 기록 없음
+        deliver(arrived, NOW);                 // 지금 막 도착(경계는 도착으로 본다)
+        deliver(onTheWay, NOW.plusSeconds(1)); // 1초 뒤 도착
+
+        for (Long viewer : new Long[] {hyeji.getId(), null}) {
+            assertThat(view(viewer).pins()).extracting(p -> p.arrivedAt() == null ? null : p.arrivedAt().toString())
+                    .containsExactly("2026-12-05T09:00+09:00", null, null); // KST 오프셋으로 나간다
+        }
+    }
+
+    @Test
+    void openedAt은_주인에게만_주고_안_열었으면_null이다() {
+        Letter opened = sealed("커비", NOW.minusSeconds(20));
+        sealed("소니", NOW.minusSeconds(10));
+        set("first_opened_at", NOW, opened);
+
+        assertThat(view(hyeji.getId()).pins()).extracting(p -> p.openedAt() == null ? null : p.openedAt().toString())
+                .containsExactly("2026-12-05T09:00+09:00", null);
+        assertThat(view(null).pins()).extracting(Pin::openedAt).containsOnlyNulls(); // 친구는 열람 여부를 모른다
     }
 
     @Test
