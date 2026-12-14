@@ -126,4 +126,25 @@ class LandmarkLayoutServiceDbTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(MileMapErrorCode.LANDMARK_LAYOUT_INVALID));
         assertThat(service.get(id, owner.getId())).isEqualTo(LandmarkLayout.EMPTY);
     }
+
+    @Test
+    void 첫_저장이_동시에_와도_둘_다_성공한다() throws Exception {
+        String id = map.getPublicId().toString();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var calls = new java.util.ArrayList<java.util.concurrent.Future<LandmarkLayout>>();
+        for (int i = 0; i < 8; i++) {
+            LandmarkLayout layout = new LandmarkLayout(Map.of("0", new Placement("11110", i, 0)), List.of());
+            calls.add(pool.submit(() -> {
+                start.await();
+                return service.save(id, owner.getId(), layout);
+            }));
+        }
+        start.countDown();
+        for (var call : calls) call.get(); // 하나라도 예외면 여기서 터진다
+        pool.shutdown();
+
+        assertThat(service.get(id, owner.getId()).placements()).containsOnlyKeys("0");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM milemap_layouts", Integer.class)).isEqualTo(1);
+    }
 }

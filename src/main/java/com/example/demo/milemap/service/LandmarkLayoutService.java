@@ -5,7 +5,6 @@ import static com.example.demo.milemap.exception.MileMapErrorCode.NOT_MAILBOX_OW
 
 import com.example.demo.milemap.domain.LandmarkLayout;
 import com.example.demo.milemap.domain.MileMap;
-import com.example.demo.milemap.domain.MileMapLayout;
 import com.example.demo.milemap.exception.MileMapException;
 import com.example.demo.milemap.repository.MileMapLayoutRepository;
 import com.example.demo.milemap.repository.MileMapRepository;
@@ -40,10 +39,7 @@ public class LandmarkLayoutService {
         MileMap map = ownedMap(milemapId, userId);
         LandmarkLayout layout = LandmarkLayout.validated(raw);
         String text = json.writeValueAsString(layout);
-        Instant now = clock.instant();
-        layouts.findById(map.getId()).ifPresentOrElse(
-                row -> row.replace(text, now),
-                () -> layouts.save(new MileMapLayout(map.getId(), text, now)));
+        layouts.upsert(map.getId(), text, clock.instant());
         return layout;
     }
 

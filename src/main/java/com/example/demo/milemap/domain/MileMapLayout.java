@@ -29,15 +29,4 @@ public class MileMapLayout {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
-
-    public MileMapLayout(Long mapId, String layout, Instant now) {
-        this.mapId = mapId;
-        this.layout = layout;
-        this.updatedAt = now;
-    }
-
-    public void replace(String layout, Instant now) {
-        this.layout = layout;
-        this.updatedAt = now;
-    }
 }
