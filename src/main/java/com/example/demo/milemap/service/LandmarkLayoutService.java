@@ -1,5 +1,6 @@
 package com.example.demo.milemap.service;
 
+import static com.example.demo.milemap.exception.MileMapErrorCode.LANDMARK_LAYOUT_INVALID;
 import static com.example.demo.milemap.exception.MileMapErrorCode.MAILBOX_NOT_FOUND;
 import static com.example.demo.milemap.exception.MileMapErrorCode.NOT_MAILBOX_OWNER;
 
@@ -8,6 +9,7 @@ import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.exception.MileMapException;
 import com.example.demo.milemap.repository.MileMapLayoutRepository;
 import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.sigungu.SigunguCatalog;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,6 +25,7 @@ public class LandmarkLayoutService {
 
     private final MileMapRepository mileMaps;
     private final MileMapLayoutRepository layouts;
+    private final SigunguCatalog sigungus;
     private final ObjectMapper json;
     private final Clock clock;
 
@@ -38,6 +41,10 @@ public class LandmarkLayoutService {
     public LandmarkLayout save(String milemapId, long userId, LandmarkLayout raw) {
         MileMap map = ownedMap(milemapId, userId);
         LandmarkLayout layout = LandmarkLayout.validated(raw);
+        // 5자리 모양만 맞는 없는 코드는 막는다(프론트는 모르는 코드를 그리지 않아 배치가 조용히 사라진다).
+        if (layout.placements().values().stream().anyMatch(p -> !sigungus.contains(p.code()))) {
+            throw new MileMapException(LANDMARK_LAYOUT_INVALID);
+        }
         String text = json.writeValueAsString(layout);
         layouts.upsert(map.getId(), text, clock.instant());
         return layout;

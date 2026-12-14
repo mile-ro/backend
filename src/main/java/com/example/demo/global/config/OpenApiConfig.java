@@ -133,7 +133,7 @@ public class OpenApiConfig {
                 | 상태 | code | 의미 |
                 |---|---|---|
                 | 200 | | 저장된 값 |
-                | 400 | `LANDMARK_LAYOUT_INVALID` | 배치 값이 올바르지 않음 |
+                | 400 | `LANDMARK_LAYOUT_INVALID` | 배치 값이 올바르지 않음(없는 시군구 코드 포함) |
                 | 401 | `NO_SESSION` | 세션 없음 |
                 | 403 | `NOT_MAILBOX_OWNER` | 쿠키가 이 마일맵 주인이 아님 |
                 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |

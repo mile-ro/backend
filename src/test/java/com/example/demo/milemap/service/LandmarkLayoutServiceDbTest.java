@@ -51,6 +51,11 @@ class LandmarkLayoutServiceDbTest {
         JsonMapper jsonMapper() {
             return JsonMapper.builder().build();
         }
+
+        @Bean
+        com.example.demo.sigungu.SigunguCatalog sigunguCatalog() {
+            return com.example.demo.sigungu.SigunguCatalog.fromClasspath();
+        }
     }
 
     @Autowired LandmarkLayoutService service;
@@ -122,6 +127,16 @@ class LandmarkLayoutServiceDbTest {
         String id = map.getPublicId().toString();
         assertThatThrownBy(() -> service.save(id, owner.getId(),
                 new LandmarkLayout(Map.of("9", new Placement("11110", 1, 0)), List.of())))
+                .isInstanceOfSatisfying(MileMapException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(MileMapErrorCode.LANDMARK_LAYOUT_INVALID));
+        assertThat(service.get(id, owner.getId())).isEqualTo(LandmarkLayout.EMPTY);
+    }
+
+    @Test
+    void 없는_시군구_코드는_저장되지_않는다() {
+        String id = map.getPublicId().toString();
+        assertThatThrownBy(() -> service.save(id, owner.getId(),
+                new LandmarkLayout(Map.of("0", new Placement("99999", 1, 0)), List.of())))
                 .isInstanceOfSatisfying(MileMapException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(MileMapErrorCode.LANDMARK_LAYOUT_INVALID));
         assertThat(service.get(id, owner.getId())).isEqualTo(LandmarkLayout.EMPTY);

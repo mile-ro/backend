@@ -57,6 +57,10 @@ public class SigunguCatalog {
         return sigungu;
     }
 
+    public boolean contains(String code) {
+        return code != null && byCode.containsKey(code);
+    }
+
     public int size() {
         return byCode.size();
     }
