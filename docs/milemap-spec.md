@@ -210,13 +210,15 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
     }
   ],
   "isOwner": true,
-  "shareUrl": "https://milero.kr/c/3f2a8c1e-..."
+  "shareUrl": "https://milero.kr/c/3f2a8c1e-...",
+  "unlockScore": 3
 }
 ```
 - `pins`와 `letterCount`는 **센 대상 편지**만 포함한다.
 - `envelopeImageUrl`: 누끼 이미지가 있을 때만 값이 있고, 없으면 `null`. 짧게 유효한 S3 읽기 주소다. **[명세]**
 - `pins[].arrivedAt`: 이미 도착한 편지에만 값이 있고(도착 시각, KST), 아직 가는 중이거나 배송 기록이 없으면 `null`. 프론트는 `null`이면 이동 중으로 그린다.
 - `pins[].openedAt`: 주인이 처음 연 시각(KST). 안 열었으면 `null`. 주인에게만 주고 친구에게는 항상 `null`.
+- `unlockScore`: 랜드마크 해금 점수(주인·친구 같은 값). 센 대상 편지로만 계산하고 열었는지는 보지 않는다. 점수 = 편지가 온 서로 다른 시·군 수 + (서로 다른 보낸 사람 10명 이상이 보낸 시·군 수). 프론트는 1 · 3 · 5 · 10점에서 랜드마크 0 · 1 · 2 · 3번을 연다.
 - 주인이 아닌 경우: `isOwner=false`, `shareUrl=null`, `pins[].letterId=null`, `pins[].openedAt=null`.
 - 쿠키를 잃은 주인은 `isOwner=false`로 보인다(친구처럼). 관리 링크로 되찾은 뒤 다시 호출한다.
 - `404` 없는 마일맵.

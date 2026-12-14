@@ -9,9 +9,11 @@ import com.example.demo.letter.domain.LetterStatus;
 import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.domain.MileMapStatus;
+import com.example.demo.milemap.domain.UnlockScore;
 import com.example.demo.milemap.exception.MileMapException;
 import com.example.demo.milemap.repository.MileMapRepository;
 import com.example.demo.photo.PhotoReadUrls;
+import com.example.demo.sigungu.SigunguCatalog;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -39,6 +41,7 @@ public class MileMapViewService {
     private final LetterRepository letters;
     private final DeliveryRepository deliveries;
     private final PhotoReadUrls photoReadUrls;
+    private final SigunguCatalog sigungus;
     private final ObjectMapper json;
     private final Clock clock;
 
@@ -47,7 +50,7 @@ public class MileMapViewService {
                       OffsetDateTime arrivedAt, OffsetDateTime openedAt) {}
 
     public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
-                       String ownerSigunguCode, List<Pin> pins, boolean isOwner) {}
+                       String ownerSigunguCode, List<Pin> pins, boolean isOwner, int unlockScore) {}
 
     /**
      * @param viewerUserId 쿠키로 찾은 사용자 번호. 쿠키가 없거나 만료면 null(친구로 본다).
@@ -70,7 +73,13 @@ public class MileMapViewService {
                         .collect(Collectors.toMap(d -> d.getLetter().getId(), Function.identity()));
         List<Pin> pins = counted.stream().map(l -> toPin(l, isOwner, deliveryByLetter.get(l.getId()), now)).toList();
         return new View(map.getPublicId(), map.getName(), status, counted.size(),
-                map.getHomeSigunguCode(), pins, isOwner);
+                map.getHomeSigunguCode(), pins, isOwner, unlockScore(counted));
+    }
+
+    /** 랜드마크 해금 점수. 지도에 보이는 편지(센 대상)로만 계산한다. */
+    private int unlockScore(List<Letter> counted) {
+        return UnlockScore.of(counted.stream()
+                .map(l -> new UnlockScore.Sent(l.getSender().getId(), l.getDepartureSigunguCode())).toList(), sigungus);
     }
 
     /**
