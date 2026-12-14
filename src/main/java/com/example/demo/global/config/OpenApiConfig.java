@@ -116,6 +116,28 @@ public class OpenApiConfig {
                 | 403 | `NOT_MAILBOX_OWNER` | 쿠키가 이 마일맵 주인이 아님 |
                 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
                 """, MANAGE));
+        SPECS.put("GET /api/milemaps/{milemapId}/landmarks", new Spec("장식 배치 보기", Auth.REQUIRED, """
+                주인만 볼 수 있다. 저장한 적이 없으면 빈 배치(`{"placements":{},"grown":[]}`). `Cache-Control: no-store`.
+
+                | 상태 | code | 의미 |
+                |---|---|---|
+                | 200 | | 저장된 배치 |
+                | 401 | `NO_SESSION` | 세션 없음 |
+                | 403 | `NOT_MAILBOX_OWNER` | 쿠키가 이 마일맵 주인이 아님 |
+                | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
+                """, C03));
+        SPECS.put("PUT /api/milemaps/{milemapId}/landmarks", new Spec("장식 배치 저장", Auth.REQUIRED, """
+                배치 전체를 덮어쓴다. `placements`의 키는 종류 `"0"`~`"3"`, `code`는 5자리 시군구 코드, `site`는 0~999 또는 null, `turn`은 0~3, `grown`은 중복 없는 종류.
+                잘못된 값은 저장하지 않는다.
+
+                | 상태 | code | 의미 |
+                |---|---|---|
+                | 200 | | 저장된 값 |
+                | 400 | `LANDMARK_LAYOUT_INVALID` | 배치 값이 올바르지 않음 |
+                | 401 | `NO_SESSION` | 세션 없음 |
+                | 403 | `NOT_MAILBOX_OWNER` | 쿠키가 이 마일맵 주인이 아님 |
+                | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵 |
+                """, C03));
         SPECS.put("POST /api/letters", new Spec("편지 초안 만들기", Auth.REQUIRED, """
                 C02에 들어가는 순간 한 번 부른다. 쓰던 초안이 있으면 새로 만들지 않고 그 초안을 **200**으로 돌려준다(새로 만들면 201).
                 `milemapId`가 있으면 크리스마스 편지. 닉네임은 서버가 닉네임 풀에서 뽑는다.
