@@ -27,7 +27,7 @@ public class MileMapViewController {
     }
 
     public record ViewResponse(UUID milemapId, String name, MileMapStatus status, int letterCount,
-                               String ownerSigunguCode, List<Pin> pins, boolean isOwner, String shareUrl) {}
+                               String ownerSigunguCode, List<Pin> pins, boolean isOwner, String shareUrl, int unlockScore) {}
 
     /**
      * 마일맵 보기. 로그인 없이도 보이고(친구), 쿠키가 주인 것이면 편지 번호와 공유 링크가 더 보인다.
@@ -40,6 +40,6 @@ public class MileMapViewController {
         String shareUrl = v.isOwner() ? shareUrlPrefix + v.milemapId() : null;
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new ViewResponse(v.milemapId(), v.name(), v.status(), v.letterCount(),
-                        v.ownerSigunguCode(), v.pins(), v.isOwner(), shareUrl));
+                        v.ownerSigunguCode(), v.pins(), v.isOwner(), shareUrl, v.unlockScore()));
     }
 }

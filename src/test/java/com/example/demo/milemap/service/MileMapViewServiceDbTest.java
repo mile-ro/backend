@@ -20,6 +20,7 @@ import com.example.demo.milemap.repository.MileMapRepository;
 import com.example.demo.milemap.service.MileMapViewService.Pin;
 import com.example.demo.milemap.service.MileMapViewService.View;
 import com.example.demo.photo.PhotoReadUrls;
+import com.example.demo.sigungu.SigunguCatalog;
 import com.example.demo.user.domain.User;
 import com.example.demo.user.repository.UserRepository;
 import java.sql.Timestamp;
@@ -54,6 +55,11 @@ class MileMapViewServiceDbTest {
 
     @TestConfiguration
     static class Json {
+        @Bean
+        SigunguCatalog sigunguCatalog() {
+            return SigunguCatalog.fromClasspath();
+        }
+
         @Bean
         JsonMapper jsonMapper() {
             return JsonMapper.builder().build();

@@ -90,7 +90,7 @@ public class OpenApiConfig {
         SPECS.put("GET /api/milemaps/{milemapId}", new Spec("마일맵 보기", Auth.OPTIONAL, """
                 주인과 친구가 같은 주소를 쓴다. 쿠키가 주인 것이면 `isOwner=true`, `shareUrl`, `pins[].letterId`가 더 보인다.
                 쿠키가 없거나 만료여도 401이 아니라 친구 화면이다. `status`로 화면을 고른다: `COLLECTING`(C03), `READY_TO_OPEN`(C05),
-                `OPENED`(C07), `CLOSED`(C08). `pins[].departedAt`·`arrivedAt`·`openedAt`은 KST 오프셋(`+09:00`). `arrivedAt`은 도착한 편지에만(가는 중이면 null), `openedAt`은 주인에게만(안 열었으면 null) 값이 있다. `envelopeImageUrl`은 짧게 유효한 S3 주소.
+                `OPENED`(C07), `CLOSED`(C08). `pins[].departedAt`·`arrivedAt`·`openedAt`은 KST 오프셋(`+09:00`). `arrivedAt`은 도착한 편지에만(가는 중이면 null), `openedAt`은 주인에게만(안 열었으면 null) 값이 있다. `envelopeImageUrl`은 짧게 유효한 S3 주소. `unlockScore`는 랜드마크 해금 점수(시·군 수 + 서로 다른 보낸 사람 10명 이상인 시·군 수).
 
                 | 상태 | code | 의미 |
                 |---|---|---|
