@@ -73,8 +73,14 @@ public class MileMapViewService {
 
     /** 캐시 한 칸. view는 만드는 중이어도 들어 있어서, 같은 확인값으로 몰린 요청은 같은 future를 기다린다. */
     private record Entry(Sig sig, Instant startedAt, CompletableFuture<View> view) {
-        boolean fresh(Sig now, Instant at) {
-            return sig.equals(now) && !at.isBefore(startedAt) && at.isBefore(startedAt.plus(CACHE_TTL));
+        /**
+         * 같은 확인값이고, 만드는 중이거나 완료된 지 TTL이 안 지났으면 재사용한다.
+         * 만드는 중인 것은 TTL로 판단하지 않는다. DB가 느려 2초를 넘겨도 새로 만들면 중복 조회가 쌓여 부하만 키운다.
+         */
+        boolean reusable(Sig now, Instant at) {
+            if (!sig.equals(now)) return false;
+            if (!view.isDone()) return true;
+            return !at.isBefore(startedAt) && at.isBefore(startedAt.plus(CACHE_TTL));
         }
     }
 
@@ -111,7 +117,7 @@ public class MileMapViewService {
         Entry[] mine = new Entry[1];
         Entry entry = cache.asMap().compute(key, (k, old) -> {
             Instant now = clock.instant();
-            if (old != null && old.fresh(sig, now)) return old;
+            if (old != null && old.reusable(sig, now)) return old;
             return mine[0] = new Entry(sig, now, new CompletableFuture<>());
         });
         if (entry == mine[0]) {

@@ -196,6 +196,26 @@ class MileMapViewServiceCacheTest {
     }
 
     @Test
+    void 만드는_중이면_시계가_2초를_넘겨도_같은_확인값_요청은_새로_만들지_않고_기다린다() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch gate = new CountDownLatch(1);
+        blockFirstBuildOfMap1(entered, gate);
+
+        CompletableFuture<?> first = CompletableFuture.runAsync(() -> view(null));
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue(); // DB가 느려 첫 생성이 아직 안 끝남
+
+        given(clock.instant()).willReturn(T0.plusSeconds(3)); // 응답 TTL(2초)보다 오래 지났다
+        CompletableFuture<?> second = CompletableFuture.runAsync(() -> view(null));
+        Thread.sleep(300); // 두 번째 요청이 칸에 들어와 기다리는 시간
+        assertThat(builds()).isEqualTo(1); // 생성 중인 것은 TTL로 교체하지 않는다. 지연이 길수록 중복 조회가 쌓이지 않게
+
+        gate.countDown();
+        first.get(5, TimeUnit.SECONDS);
+        second.get(5, TimeUnit.SECONDS);
+        assertThat(builds()).isEqualTo(1);
+    }
+
+    @Test
     void 확인값이_바뀌면_만드는_중인_옛_것을_기다리지_않고_새로_만든다() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch gate = new CountDownLatch(1);
