@@ -21,6 +21,14 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
     /** 마일맵 보기의 「센 편지」: 봉인됐고 숨기지 않은 편지. 핀 순서는 봉인한 순서. */
     List<Letter> findByMileMap_IdAndStatusAndHiddenAtIsNullOrderBySealedAtAscIdAsc(Long mapId, LetterStatus status);
 
+    /**
+     * 마일맵 보기 캐시가 「그대로인가」 확인하는 값. 엔티티를 만들지 않는 집계 한 번이다.
+     * markFirstOpened는 updated_at을 바꾸지 않아서 열린 편지 수를 따로 센다.
+     */
+    @Query("select new com.example.demo.letter.repository.MapStamp(count(l), max(l.updatedAt), count(l.firstOpenedAt)) "
+            + "from Letter l where l.mileMap.id = :mapId and l.status = :status and l.hiddenAt is null")
+    MapStamp stampOf(Long mapId, LetterStatus status);
+
     /** 읽고 고쳐 쓰는 작업(letter_data 병합 등)용. 같은 편지에 동시에 쓰면 뒤 요청이 앞 요청이 끝나길 기다린다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Letter l where l.id = :id")
