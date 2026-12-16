@@ -25,5 +25,10 @@ EXPOSE 8080
 
 # exec 형식(JSON 배열): java가 PID 1이 되어 docker stop의 SIGTERM을 직접 받는다
 # 문자열 형식이면 sh가 PID 1이 되고 SIGTERM이 java에 안 전해져서 graceful shutdown 없이 강제 종료된다
-# MaxRAMPercentage: 컨테이너 메모리 제한(mem_limit) 안에서 힙 크기를 정한다
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+# MaxRAMPercentage: 컨테이너 메모리 제한(mem_limit) 안에서 힙 크기를 정한다.
+#   75%였을 때 힙(최대 약 530MB) + 힙 밖(약 190MB) + 스레드·네이티브가 한도(700MiB)를 넘어,
+#   커널이 JVM 메모리를 스왑으로 내렸다(컨테이너당 약 360MB). GC가 힙을 훑을 때 스왑에서 다시 읽느라
+#   GC 한 번에 17~24초씩 멈췄다(#84). 살아 있는 데이터는 약 90MB뿐이라 힙은 50%(약 350MB)로 충분하다.
+# MALLOC_ARENA_MAX: glibc가 스레드마다 만드는 메모리 영역(arena)을 줄여 네이티브 메모리 낭비를 막는다
+ENV MALLOC_ARENA_MAX=2
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-jar", "app.jar"]
