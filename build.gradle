@@ -29,6 +29,7 @@ dependencies {
 	implementation platform('software.amazon.awssdk:bom:2.59.15')
 	implementation 'software.amazon.awssdk:s3'
 	implementation 'software.amazon.awssdk:kms'
+	implementation 'com.github.ben-manes.caffeine:caffeine'
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'

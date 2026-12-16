@@ -7,6 +7,7 @@ import com.example.demo.delivery.repository.DeliveryRepository;
 import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.domain.LetterStatus;
 import com.example.demo.letter.repository.LetterRepository;
+import com.example.demo.letter.repository.MapStamp;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.domain.MileMapStatus;
 import com.example.demo.milemap.domain.UnlockScore;
@@ -14,7 +15,10 @@ import com.example.demo.milemap.exception.MileMapException;
 import com.example.demo.milemap.repository.MileMapRepository;
 import com.example.demo.photo.PhotoReadUrls;
 import com.example.demo.sigungu.SigunguCatalog;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -38,6 +42,9 @@ import tools.jackson.databind.ObjectMapper;
 public class MileMapViewService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final int CACHE_MAX = 100; // 응답 하나가 핀 1,000개에 약 200KB. 메모리가 빠듯해 개수를 막는다
+    /** 도착·개봉 시각처럼 DB가 안 바뀌어도 시간이 지나면 달라지는 값 때문에, 확인값이 같아도 이만큼 지나면 다시 만든다. */
+    private static final Duration CACHE_TTL = Duration.ofSeconds(2);
 
     private final MileMapRepository mileMaps;
     private final LetterRepository letters;
@@ -48,6 +55,9 @@ public class MileMapViewService {
     private final Clock clock;
     private final PlatformTransactionManager txManager;
 
+    /** 짧게 들고 있는 만든 응답. 서버마다 따로 갖고, 요청마다 DB에 「바뀌었나」 물어 확인한다(#83). */
+    private final Cache<String, Cached> cache = Caffeine.newBuilder().maximumSize(CACHE_MAX).build();
+
     public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
                       String departureSigunguCode, OffsetDateTime departedAt,
                       OffsetDateTime arrivedAt, OffsetDateTime openedAt) {}
@@ -55,24 +65,51 @@ public class MileMapViewService {
     public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
                        String ownerSigunguCode, List<Pin> pins, boolean isOwner, int unlockScore) {}
 
+    private record Head(MileMap map, MapStamp stamp) {}
+
+    private record Sig(String name, Instant opensAt, String homeSigunguCode, MapStamp stamp) {}
+
+    private record Cached(Sig sig, Instant builtAt, View view) {
+        boolean fresh(Sig now, Instant at) {
+            return sig.equals(now) && !at.isBefore(builtAt) && at.isBefore(builtAt.plus(CACHE_TTL));
+        }
+    }
+
     /**
+     * 마일맵 보기. 만든 응답은 2초까지 재사용하되, 편지가 바뀌면 바로 다시 만든다.
      * @param viewerUserId 쿠키로 찾은 사용자 번호. 쿠키가 없거나 만료면 null(친구로 본다).
      */
     // 메서드 전체에 @Transactional을 걸지 않는다. 걸면 핀 만들기(JSON 파싱 등)가 끝날 때까지 DB 커넥션을 쥐고 있어서,
     // 핀이 많은 마일섬에 요청이 몰리면 커넥션 풀이 말라 다른 API까지 막힌다(#82).
-    // 반대로 쿼리마다 따로 돌리면 요청당 커넥션을 여러 번 얻느라 풀이 찼을 때 줄을 여러 번 서므로,
-    // DB 읽는 구간(load)만 짧은 읽기 트랜잭션 하나로 묶고 핀 만들기는 그 밖에서 한다.
-    // 연관 엔티티는 id만 읽어서 트랜잭션이 끝난 뒤에도 지연 로딩이 일어나지 않는다.
+    // 반대로 쿼리마다 따로 돌리면 요청당 커넥션을 여러 번 얻으므로, DB 읽는 구간만 짧은 읽기 트랜잭션으로 묶고
+    // 핀 만들기는 그 밖에서 한다. 연관 엔티티는 id만 읽어서 트랜잭션이 끝난 뒤에도 지연 로딩이 일어나지 않는다.
+    //
+    // 만든 응답은 짧게 캐시하고, 요청마다 마일맵 정보와 편지 현황(확인값)만 읽어 바뀌었는지 본다(#83).
+    // 그대로면 저장된 응답을 쓰고(편지 목록·배송을 읽지 않는다), 바뀌었으면 즉시 다시 만든다.
     public View view(String milemapId, Long viewerUserId) {
         UUID publicId = parseUuid(milemapId);
-        Loaded loaded = readOnly(() -> load(publicId));
-        MileMap map = loaded.map();
-        List<Letter> counted = loaded.counted();
+        Head head = readOnly(() -> {
+            MileMap found = mileMaps.findByPublicId(publicId)
+                    .orElseThrow(() -> new MileMapException(MAILBOX_NOT_FOUND));
+            return new Head(found, letters.stampOf(found.getId(), LetterStatus.SEALED));
+        });
+        MileMap map = head.map();
         // getOwner().getId()는 지연 로딩 프록시에서도 users를 다시 조회하지 않는다.
         boolean isOwner = viewerUserId != null && viewerUserId.equals(map.getOwner().getId());
 
-        int opened = (int) counted.stream().filter(l -> l.getFirstOpenedAt() != null).count();
+        // 확인값을 만들기 전에 읽어서, 만드는 사이에 편지가 바뀌면 다음 요청이 다시 만든다(오래된 값이 남지 않는다).
+        Sig sig = new Sig(map.getName(), map.getOpensAt(), map.getHomeSigunguCode(), head.stamp());
         Instant now = clock.instant();
+        // compute는 같은 키를 한 번에 하나만 만들게 한다. 인기 마일맵에 요청이 몰려도 계산은 한 번.
+        return cache.asMap().compute(map.getId() + (isOwner ? ":owner" : ":friend"),
+                (k, old) -> old != null && old.fresh(sig, now) ? old : new Cached(sig, now, build(map, isOwner, now))).view();
+    }
+
+    private View build(MileMap map, boolean isOwner, Instant now) {
+        // 편지와 배송은 한 트랜잭션에서 읽어 서로 어긋나지 않게 한다.
+        Loaded loaded = readOnly(() -> load(map));
+        List<Letter> counted = loaded.counted();
+        int opened = (int) counted.stream().filter(l -> l.getFirstOpenedAt() != null).count();
         MileMapStatus status = MileMapStatus.of(now, map.getOpensAt(), counted.size(), opened);
         List<Pin> pins = counted.stream()
                 .map(l -> toPin(l, isOwner, loaded.deliveryByLetter().get(l.getId()), now)).toList();
@@ -80,18 +117,15 @@ public class MileMapViewService {
                 map.getHomeSigunguCode(), pins, isOwner, unlockScore(counted));
     }
 
-    private record Loaded(MileMap map, List<Letter> counted, Map<Long, Delivery> deliveryByLetter) {}
+    private record Loaded(List<Letter> counted, Map<Long, Delivery> deliveryByLetter) {}
 
-    /** 한 트랜잭션 안에서 읽는 것만 모은다. 같은 시점의 마일맵·편지·배송이라 서로 어긋나지 않는다. */
-    private Loaded load(UUID publicId) {
-        MileMap map = mileMaps.findByPublicId(publicId)
-                .orElseThrow(() -> new MileMapException(MAILBOX_NOT_FOUND));
+    private Loaded load(MileMap map) {
         List<Letter> counted = letters.findByMileMap_IdAndStatusAndHiddenAtIsNullOrderBySealedAtAscIdAsc(
                 map.getId(), LetterStatus.SEALED);
         Map<Long, Delivery> deliveryByLetter = counted.isEmpty() ? Map.of()
                 : deliveries.findByLetterIdIn(counted.stream().map(Letter::getId).toList()).stream()
                         .collect(Collectors.toMap(d -> d.getLetter().getId(), Function.identity()));
-        return new Loaded(map, counted, deliveryByLetter);
+        return new Loaded(counted, deliveryByLetter);
     }
 
     private <T> T readOnly(Supplier<T> body) {
