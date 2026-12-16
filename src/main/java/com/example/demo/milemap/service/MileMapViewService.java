@@ -25,7 +25,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -55,7 +54,9 @@ public class MileMapViewService {
     /**
      * @param viewerUserId 쿠키로 찾은 사용자 번호. 쿠키가 없거나 만료면 null(친구로 본다).
      */
-    @Transactional(readOnly = true)
+    // 일부러 @Transactional을 걸지 않는다. 걸면 핀 만들기(JSON 파싱 등)가 끝날 때까지 DB 커넥션을 쥐고 있어서,
+    // 핀이 많은 마일섬에 요청이 몰리면 커넥션 풀이 말라 다른 API까지 막힌다(#82).
+    // 조회 3번은 리포지토리의 읽기 전용 트랜잭션으로 각각 돌고, 연관 엔티티는 id만 읽어 지연 로딩이 일어나지 않는다.
     public View view(String milemapId, Long viewerUserId) {
         MileMap map = mileMaps.findByPublicId(parseUuid(milemapId))
                 .orElseThrow(() -> new MileMapException(MAILBOX_NOT_FOUND));
