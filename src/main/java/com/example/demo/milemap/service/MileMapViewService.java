@@ -124,8 +124,9 @@ public class MileMapViewService {
             try {
                 entry.view().complete(build(map, isOwner, entry.startedAt()));
             } catch (RuntimeException | Error e) {
-                entry.view().completeExceptionally(e);
+                // 칸을 먼저 지우고 실패를 알린다. 순서가 반대면 그 틈에 들어온 같은 확인값 요청이 이미 실패한 칸을 재사용한다
                 cache.asMap().remove(key, entry); // 실패는 남기지 않는다. 다음 요청이 다시 시도한다
+                entry.view().completeExceptionally(e);
                 throw e;
             }
         }
