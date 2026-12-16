@@ -25,6 +25,8 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -56,7 +58,7 @@ public class MileMapViewService {
     private final PlatformTransactionManager txManager;
 
     /** 짧게 들고 있는 만든 응답. 서버마다 따로 갖고, 요청마다 DB에 「바뀌었나」 물어 확인한다(#83). */
-    private final Cache<String, Cached> cache = Caffeine.newBuilder().maximumSize(CACHE_MAX).build();
+    private final Cache<String, Entry> cache = Caffeine.newBuilder().maximumSize(CACHE_MAX).build();
 
     public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
                       String departureSigunguCode, OffsetDateTime departedAt,
@@ -69,9 +71,16 @@ public class MileMapViewService {
 
     private record Sig(String name, Instant opensAt, String homeSigunguCode, MapStamp stamp) {}
 
-    private record Cached(Sig sig, Instant builtAt, View view) {
-        boolean fresh(Sig now, Instant at) {
-            return sig.equals(now) && !at.isBefore(builtAt) && at.isBefore(builtAt.plus(CACHE_TTL));
+    /** 캐시 한 칸. view는 만드는 중이어도 들어 있어서, 같은 확인값으로 몰린 요청은 같은 future를 기다린다. */
+    private record Entry(Sig sig, Instant startedAt, CompletableFuture<View> view) {
+        /**
+         * 같은 확인값이고, 만드는 중이거나 완료된 지 TTL이 안 지났으면 재사용한다.
+         * 만드는 중인 것은 TTL로 판단하지 않는다. DB가 느려 2초를 넘겨도 새로 만들면 중복 조회가 쌓여 부하만 키운다.
+         */
+        boolean reusable(Sig now, Instant at) {
+            if (!sig.equals(now)) return false;
+            if (!view.isDone()) return true;
+            return !at.isBefore(startedAt) && at.isBefore(startedAt.plus(CACHE_TTL));
         }
     }
 
@@ -99,10 +108,39 @@ public class MileMapViewService {
 
         // 확인값을 만들기 전에 읽어서, 만드는 사이에 편지가 바뀌면 다음 요청이 다시 만든다(오래된 값이 남지 않는다).
         Sig sig = new Sig(map.getName(), map.getOpensAt(), map.getHomeSigunguCode(), head.stamp());
-        Instant now = clock.instant();
-        // compute는 같은 키를 한 번에 하나만 만들게 한다. 인기 마일맵에 요청이 몰려도 계산은 한 번.
-        return cache.asMap().compute(map.getId() + (isOwner ? ":owner" : ":friend"),
-                (k, old) -> old != null && old.fresh(sig, now) ? old : new Cached(sig, now, build(map, isOwner, now))).view();
+        String key = map.getId() + (isOwner ? ":owner" : ":friend");
+
+        // compute 안에서는 칸만 잡고(빈 future를 넣고) 실제 만들기는 밖에서 한다. compute는 같은 칸에 걸린 다른 마일맵까지
+        // 잠그므로, 거기서 DB를 읽으면 풀이 마를 때 다른 마일맵 요청까지 같이 기다린다.
+        // 같은 확인값으로 몰린 요청은 이미 들어 있는 future를 기다리니 계산은 한 번이다. 확인값이 다르면(그 사이 편지가 바뀜)
+        // 만드는 중인 옛 것을 기다리지 않고 새로 만든다.
+        Entry[] mine = new Entry[1];
+        Entry entry = cache.asMap().compute(key, (k, old) -> {
+            Instant now = clock.instant();
+            if (old != null && old.reusable(sig, now)) return old;
+            return mine[0] = new Entry(sig, now, new CompletableFuture<>());
+        });
+        if (entry == mine[0]) {
+            try {
+                entry.view().complete(build(map, isOwner, entry.startedAt()));
+            } catch (RuntimeException | Error e) {
+                // 칸을 먼저 지우고 실패를 알린다. 순서가 반대면 그 틈에 들어온 같은 확인값 요청이 이미 실패한 칸을 재사용한다
+                cache.asMap().remove(key, entry); // 실패는 남기지 않는다. 다음 요청이 다시 시도한다
+                entry.view().completeExceptionally(e);
+                throw e;
+            }
+        }
+        return await(entry.view());
+    }
+
+    private static View await(CompletableFuture<View> future) {
+        try {
+            return future.join();
+        } catch (CompletionException e) { // 다른 요청이 만들다 실패한 경우, 원래 예외로 돌려준다
+            if (e.getCause() instanceof RuntimeException re) throw re;
+            if (e.getCause() instanceof Error err) throw err;
+            throw e;
+        }
     }
 
     private View build(MileMap map, boolean isOwner, Instant now) {
