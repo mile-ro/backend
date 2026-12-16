@@ -18,6 +18,10 @@ import com.example.demo.sigungu.SigunguCatalog;
 import com.example.demo.user.domain.User;
 import com.example.demo.user.repository.UserRepository;
 import jakarta.persistence.EntityManagerFactory;
+import com.zaxxer.hikari.HikariDataSource;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Instant;
 import org.hibernate.SessionFactory;
@@ -69,6 +73,7 @@ class MileMapViewQueryCountDbTest {
     @Autowired DeliveryRepository deliveries;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManagerFactory emf;
+    @Autowired DataSource dataSource;
     @MockitoBean Clock clock;
     @MockitoBean PhotoReadUrls photoReadUrls;
 
@@ -132,5 +137,21 @@ class MileMapViewQueryCountDbTest {
             assertThat(statementsFor(mapWith(5))).isEqualTo(expected);
         }
         System.out.println("QUERYCOUNT 20maps x5 letters each=" + expected);
+    }
+
+    @Test
+    void 핀을_만드는_동안에는_DB_커넥션을_쥐고_있지_않다() {
+        MileMap map = mapWith(20);
+        var pool = ((HikariDataSource) dataSource).getHikariPoolMXBean();
+        List<Integer> activeWhileBuildingPins = new ArrayList<>();
+        // 핀 만들기(toPin)에서 불리는 곳에서 그 순간 쓰고 있는 커넥션 수를 잰다
+        given(photoReadUrls.urlOrNull(anyString())).willAnswer(i -> {
+            activeWhileBuildingPins.add(pool.getActiveConnections());
+            return "https://s3/" + i.getArgument(0);
+        });
+
+        service.view(map.getPublicId().toString(), map.getOwner().getId());
+
+        assertThat(activeWhileBuildingPins).hasSize(20).containsOnly(0);
     }
 }
