@@ -27,24 +27,30 @@ import tools.jackson.databind.ObjectMapper;
  * - IP는 Caddy가 넣는 X-Forwarded-For 첫 값. 백엔드는 밖에 열려 있지 않아 Caddy를 거친 요청만 온다
  * - 읽기(GET)와 편지 열기(POST /api/letters/{id}/open)는 막지 않는다. 12/25 0시에 모두 몰려 여는 걸 막으면 안 돼서.
  *   열기는 새 행을 만들지 않고, 남의 편지는 403에서 끝나서 KMS 복호화도 받는 사람 자기 편지에만 일어난다
+ * - 자동 저장 PATCH는 별도 버킷(기본 300/분)으로 센다 (backend#70)
  */
 @Component
 public class WriteRateLimitFilter extends OncePerRequestFilter {
 
     private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    private static final String LETTERS_PREFIX = "/api/letters/";
     private static final int MAX_TRACKED_IPS = 50_000; // 메모리 상한. 넘으면 지난 분 기록을 비운다
 
     private final boolean enabled;
     private final int limitPerMinute;
+    private final int autosaveLimitPerMinute;
     private final Clock clock;
     private final ObjectMapper objectMapper;
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
+    private final Map<String, Window> autosaveWindows = new ConcurrentHashMap<>();
 
     public WriteRateLimitFilter(@Value("${app.rate-limit.enabled:true}") boolean enabled,
                                 @Value("${app.rate-limit.writes-per-minute:120}") int limitPerMinute,
+                                @Value("${app.rate-limit.autosave-per-minute:300}") int autosaveLimitPerMinute,
                                 ObjectProvider<Clock> clock, ObjectMapper objectMapper) {
         this.enabled = enabled;
         this.limitPerMinute = limitPerMinute;
+        this.autosaveLimitPerMinute = autosaveLimitPerMinute;
         this.clock = clock.getIfAvailable(Clock::systemUTC); // @WebMvcTest 조각에는 ClockConfig가 없어서
         this.objectMapper = objectMapper;
     }
@@ -56,17 +62,35 @@ public class WriteRateLimitFilter extends OncePerRequestFilter {
     }
 
     private static boolean isLetterOpen(String uri) {
-        return uri.startsWith("/api/letters/") && uri.endsWith("/open");
+        return uri.startsWith(LETTERS_PREFIX) && uri.endsWith("/open");
+    }
+
+    /** PATCH /api/letters/{숫자} 만 자동 저장이다. 하위 경로나 숫자가 아닌 값은 일반 쓰기 한도를 따른다. */
+    private static boolean isAutosave(HttpServletRequest request) {
+        if (!"PATCH".equals(request.getMethod())) return false;
+        String uri = request.getRequestURI();
+        if (!uri.startsWith(LETTERS_PREFIX)) return false;
+        String id = uri.substring(LETTERS_PREFIX.length());
+        if (id.isEmpty()) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        long minute = clock.millis() / 60_000;
-        if (windows.size() > MAX_TRACKED_IPS) windows.values().removeIf(w -> w.minute < minute);
+        boolean autosave = isAutosave(request);
+        Map<String, Window> counters = autosave ? autosaveWindows : windows;
+        int limit = autosave ? autosaveLimitPerMinute : limitPerMinute;
 
-        Window w = windows.compute(clientIp(request), (ip, old) -> old == null || old.minute != minute ? new Window(minute) : old);
-        if (w.count.incrementAndGet() > limitPerMinute) {
+        long minute = clock.millis() / 60_000;
+        if (counters.size() > MAX_TRACKED_IPS) counters.values().removeIf(w -> w.minute < minute);
+
+        Window w = counters.compute(clientIp(request), (ip, old) -> old == null || old.minute != minute ? new Window(minute) : old);
+        if (w.count.incrementAndGet() > limit) {
             response.setStatus(429);
             response.setHeader("Retry-After", String.valueOf(60 - (clock.millis() / 1000) % 60));
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);

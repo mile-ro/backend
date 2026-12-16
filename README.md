@@ -79,6 +79,7 @@ open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=
 | `SERVER_PORT` | | `8080` | 8080이 사용 중일 때 바꿉니다 |
 | `RATE_LIMIT_ENABLED` | | `true` | 쓰기 요청 IP당 횟수 제한 |
 | `RATE_LIMIT_WRITES_PER_MINUTE` | | `120` | IP당 분당 쓰기 한도. 넘으면 429 |
+| `RATE_LIMIT_AUTOSAVE_PER_MINUTE` | | `300` | 자동 저장(PATCH /api/letters/{id}) IP당 분당 한도. 인스턴스마다 따로 센다(서버 2대면 합산 약 2배) |
 
 ## 테스트
 
