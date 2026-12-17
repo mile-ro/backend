@@ -1,5 +1,5 @@
 // 혼합 시험: 핀 1,000개 마일섬(HOT)에 몰리는 동안 작은 마일섬(SMALL)의 응답 시간을 잰다
-//  PHASE=A  HOT만 (HOT_VUS명)           PHASE=B  HOT(HOT_VUS) + SMALL(SMALL_VUS) 동시
+//  PHASE=A  HOT만 (HOT_VUS명)   PHASE=B  HOT(HOT_VUS) + SMALL(SMALL_VUS) 동시   PHASE=S  SMALL만 (SMALL_VUS명, HOT 불필요)
 import http from 'k6/http';
 import { check } from 'k6';
 const BASE = __ENV.BASE, HOT = __ENV.HOT, PHASE = __ENV.PHASE || 'A';
@@ -7,8 +7,9 @@ if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw ne
 const HOT_VUS = Number(__ENV.HOT_VUS || 200), SMALL_VUS = Number(__ENV.SMALL_VUS || 50);
 const small = JSON.parse(open('small.json'));
 const stg = (n) => [{ duration: '15s', target: n }, { duration: '2m', target: n }, { duration: '15s', target: 0 }];
-const sc = { hot: { executor: 'ramping-vus', exec: 'hot', stages: stg(HOT_VUS) } };
-if (PHASE === 'B') sc.small = { executor: 'ramping-vus', exec: 'smallMap', stages: stg(SMALL_VUS) };
+const sc = {};
+if (PHASE !== 'S') sc.hot = { executor: 'ramping-vus', exec: 'hot', stages: stg(HOT_VUS) };
+if (PHASE === 'B' || PHASE === 'S') sc.small = { executor: 'ramping-vus', exec: 'smallMap', stages: stg(SMALL_VUS) };
 export const options = { scenarios: sc, summaryTrendStats: ['avg', 'med', 'p(90)', 'p(95)', 'max'] };
 export function hot() {
   const r = http.get(`${BASE}/api/milemaps/${HOT}`, { tags: { name: 'HOT' } });

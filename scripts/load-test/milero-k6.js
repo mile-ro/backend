@@ -181,7 +181,7 @@ export default function (data) {
   const res = http.get(`${BASE}/api/milemaps/${data.mapId}`, { tags: T_MAP });
   mapBytes.add(res.body ? res.body.length : 0);
   check(res, { 'map 200': (r) => r.status === 200 });
-  sleep(1);
+  sleep(Number(__ENV.THINK || 1)); // 생각 시간(초). 처리량 상한을 재려면 -e THINK=0
 }
 
 // ---- 결과 요약: 이슈 댓글에 그대로 붙일 Markdown + 원본 JSON ----
