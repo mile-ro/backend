@@ -2,7 +2,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 const BASE = __ENV.BASE;
-if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
+if ((BASE || '').match(/milero\.kr|13\.124\.26\.141/) && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
 const ids = JSON.parse(open(__ENV.FILE));
 const RATES = (__ENV.RATES || '100,200,400,600,800').split(',').map(Number);
 const DUR = __ENV.DUR || '90s';

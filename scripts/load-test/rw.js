@@ -4,7 +4,7 @@ import { check } from 'k6';
 import exec from 'k6/execution';
 import { Counter, Rate } from 'k6/metrics';
 const BASE = __ENV.BASE, READ = Number(__ENV.READ || 300), WRITE = Number(__ENV.WRITE || 5), DUR = __ENV.DUR || '180s';
-if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
+if ((BASE || '').match(/milero\.kr|13\.124\.26\.141/) && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
 const ids = JSON.parse(open(__ENV.FILE));
 const H = { 'Content-Type': 'application/json' };
 const sealedOk = new Counter('w_sealed'), stale = new Rate('w_stale_read'), w429 = new Counter('w_429'), wfail = new Counter('w_fail');

@@ -1,6 +1,6 @@
 // 마일로 크리스마스 마일섬 부하 시험 (k6)
 //
-// 실행 예 (시험 계획서 참고):
+// 실행 예 (docs/load-test-2026-12-17.md 참고):
 //   k6 run -e BASE=https://milero.kr -e CONFIRM_PROD=yes -e SCENARIO=seed -e LETTERS=1000 milero-k6.js
 //   k6 run -e BASE=... -e SCENARIO=view     -e MAP=<milemapId> -e VUS=200 milero-k6.js
 //   k6 run -e BASE=... -e SCENARIO=samewifi -e MAP=<milemapId> -e WRITERS=200 milero-k6.js
@@ -13,7 +13,7 @@
 //
 // 환경변수
 //   BASE          대상 주소 (기본 http://localhost:8080)
-//   CONFIRM_PROD  BASE가 milero.kr이면 반드시 yes (실수로 운영에 쏘는 것을 막는 안전장치)
+//   CONFIRM_PROD  BASE가 milero.kr 또는 운영 고정 IP(13.124.26.141)이면 반드시 yes (실수로 운영에 쏘는 것을 막는 안전장치)
 //   SCENARIO      seed | view | samewifi
 //   MAP           view · samewifi 대상 milemapId
 //   LETTERS       seed가 봉인할 편지 수 (기본 1000)
@@ -30,7 +30,7 @@
 //     운영 시험 때는 RATE_LIMIT_WRITES_PER_MINUTE를 크게 올린 상태여야 한다.
 //   - 마일섬 만들기는 12/1~12/24 KST에만 된다(SEASON_CLOSED).
 //   - 자정 동시 개봉(POST /api/letters/{id}/open)은 서버 시각이 12/25 이후여야 해서 돌릴 수 없다.
-//   - 시험 데이터는 마일섬 이름 '부하시험' 으로 남는다. 계획서의 정리 SQL로 지운다.
+//   - 시험 데이터는 마일섬 이름 '부하시험' 으로 남는다. 같은 폴더의 cleanup.sql로 지운다.
 
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -136,7 +136,7 @@ function writeAndSeal(mapId, content) {
 }
 
 export function setup() {
-  if (BASE.includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') {
+  if (BASE.match(/milero\.kr|13\.124\.26\.141/) && __ENV.CONFIRM_PROD !== 'yes') {
     throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다 (시험용 한도 상향이 끝난 뒤에만)');
   }
   if (SCENARIO !== 'seed') {

@@ -39,7 +39,7 @@ function newSession() {
 }
 
 export function setup() {
-  if (BASE.includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영에는 -e CONFIRM_PROD=yes 필요');
+  if (BASE.match(/milero\.kr|13\.124\.26\.141/) && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영에는 -e CONFIRM_PROD=yes 필요');
 }
 
 export default function () {
