@@ -5,7 +5,7 @@ import { check } from 'k6';
 const BASE = __ENV.BASE, HOT = __ENV.HOT, PHASE = __ENV.PHASE || 'A';
 if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
 const HOT_VUS = Number(__ENV.HOT_VUS || 200), SMALL_VUS = Number(__ENV.SMALL_VUS || 50);
-const small = JSON.parse(open('small.json'));
+const small = PHASE === 'A' ? [] : JSON.parse(open('small.json')); // 작은 마일섬 id 배열 파일. PHASE=A는 필요 없음
 const stg = (n) => [{ duration: '15s', target: n }, { duration: '2m', target: n }, { duration: '15s', target: 0 }];
 const sc = {};
 if (PHASE !== 'S') sc.hot = { executor: 'ramping-vus', exec: 'hot', stages: stg(HOT_VUS) };
