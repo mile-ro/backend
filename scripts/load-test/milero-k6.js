@@ -27,7 +27,7 @@
 //
 // 주의
 //   - seed · samewifi는 쓰기 요청이 많다. WriteRateLimitFilter가 IP당 분당 120회로 막으므로
-//     운영 시험 때는 RATE_LIMIT_WRITES_PER_MINUTE를 크게 올린 상태여야 한다 (카일 작업).
+//     운영 시험 때는 RATE_LIMIT_WRITES_PER_MINUTE를 크게 올린 상태여야 한다.
 //   - 마일섬 만들기는 12/1~12/24 KST에만 된다(SEASON_CLOSED).
 //   - 자정 동시 개봉(POST /api/letters/{id}/open)은 서버 시각이 12/25 이후여야 해서 돌릴 수 없다.
 //   - 시험 데이터는 마일섬 이름 '부하시험' 으로 남는다. 계획서의 정리 SQL로 지운다.
@@ -137,7 +137,7 @@ function writeAndSeal(mapId, content) {
 
 export function setup() {
   if (BASE.includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') {
-    throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다 (카일의 배포·한도 상향 완료 후에만)');
+    throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다 (시험용 한도 상향이 끝난 뒤에만)');
   }
   if (SCENARIO !== 'seed') {
     if (!__ENV.MAP) throw new Error('MAP=<milemapId> 가 필요합니다');

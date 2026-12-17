@@ -1,8 +1,10 @@
 // 쓰기+읽기 혼합(열린 도착률). 읽기: 작은 마일섬 무작위 조회. 쓰기: 새 세션→초안→작성→봉인→즉시 재조회(방금 쓴 편지가 보이는지)
 import http from 'k6/http';
 import { check } from 'k6';
+import exec from 'k6/execution';
 import { Counter, Rate } from 'k6/metrics';
 const BASE = __ENV.BASE, READ = Number(__ENV.READ || 300), WRITE = Number(__ENV.WRITE || 5), DUR = __ENV.DUR || '180s';
+if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
 const ids = JSON.parse(open(__ENV.FILE));
 const H = { 'Content-Type': 'application/json' };
 const sealedOk = new Counter('w_sealed'), stale = new Rate('w_stale_read'), w429 = new Counter('w_429'), wfail = new Counter('w_fail');
@@ -26,7 +28,8 @@ export function read() {
 export function write() {
   const s = http.post(`${BASE}/api/sessions`, null, { tags: { name: 'W_SESSION' } });
   if (s.status !== 200 && s.status !== 201) { wfail.add(1); return; }
-  const map = ids[Math.floor(Math.random() * ids.length)];
+  // 쓰기마다 서로 다른 마일섬을 돌아가며 쓴다. 같은 마일섬에 다른 작성자가 동시에 쓰면 내 편지 반영 여부를 개수로 가릴 수 없다
+  const map = ids[exec.scenario.iterationInTest % ids.length];
   const pre = http.get(`${BASE}/api/milemaps/${map}`, { tags: { name: 'W_PRE' } });
   const n0 = pre.status === 200 ? pre.json('letterCount') : -1;
   const d = http.post(`${BASE}/api/letters`, JSON.stringify({ milemapId: map }), { headers: H, tags: { name: 'W_DRAFT' } });
@@ -40,7 +43,7 @@ export function write() {
   if (sl.status !== 200) { wfail.add(1); return; }
   sealedOk.add(1);
   const v = http.get(`${BASE}/api/milemaps/${map}`, { tags: { name: 'W_VIEW' } });
-  // 내 편지가 더해졌으면 개수가 봉인 전보다 최소 1 늘어 있어야 한다(다른 사람도 동시에 쓰므로 같거나 더 큼). 핀 letterId는 주인이 아니면 숨겨져 비교 불가
-  const seen = v.status === 200 && n0 >= 0 && v.json('letterCount') >= n0 + 1 && (v.json('pins') || []).length >= n0 + 1;
+  // 이 마일섬에는 지금 나만 쓰므로 봉인 직후 개수는 정확히 봉인 전 +1이어야 한다(옛 캐시면 봉인 전 값 그대로). 핀 letterId는 주인이 아니면 숨겨져 비교 불가
+  const seen = v.status === 200 && n0 >= 0 && v.json('letterCount') === n0 + 1 && (v.json('pins') || []).length === n0 + 1;
   stale.add(!seen);
 }

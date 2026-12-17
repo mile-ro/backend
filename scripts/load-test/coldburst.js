@@ -2,6 +2,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 const BASE = __ENV.BASE, MAP = __ENV.MAP, N = Number(__ENV.N || 300);
+if ((BASE || '').includes('milero.kr') && __ENV.CONFIRM_PROD !== 'yes') throw new Error('운영(milero.kr)에 쏘려면 -e CONFIRM_PROD=yes 가 필요합니다');
 export const options = {
   scenarios: ['b1', 'b2', 'b3'].reduce((a, n, i) => { a[n] = { executor: 'per-vu-iterations', vus: N, iterations: 1, startTime: (i * 25) + 's', maxDuration: '24s', tags: { burst: n } }; return a; }, {}),
   thresholds: ['b1', 'b2', 'b3'].reduce((a, n) => { a[`http_req_waiting{burst:${n}}`] = ['max>=0']; a[`http_req_duration{burst:${n}}`] = ['max>=0']; a[`http_req_failed{burst:${n}}`] = ['rate>=0']; return a; }, {}),
