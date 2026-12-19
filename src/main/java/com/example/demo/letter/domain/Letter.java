@@ -56,6 +56,9 @@ public class Letter {
     @Column(name = "letter_data")
     private String letterData;
 
+    @Column(name = "character_face_key", columnDefinition = "text")
+    private String characterFaceKey;
+
     @Column(name = "departure_sigungu_code", length = 5)
     @JdbcTypeCode(SqlTypes.CHAR)
     private String departureSigunguCode;
@@ -158,6 +161,21 @@ public class Letter {
         if (envelope != null) this.envelope = envelope;
         if (letterData != null) this.letterData = letterData;
         if (departureSigunguCode != null) this.departureSigunguCode = departureSigunguCode;
+        this.updatedAt = now;
+    }
+
+    /** 편집 API 공통 오류 순서. */
+    public void requireEditableMailbox(Long userId, Instant now) {
+        if (!sender.getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
+        if (mileMap == null) throw new LetterException(LETTER_NOT_FOUND);
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (!now.isBefore(mileMap.getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
+    }
+
+    public void changeCharacterFace(String key, Instant now) {
+        if (status == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
+        if (now == null) throw new LetterException(CREATED_AT_REQUIRED);
+        this.characterFaceKey = key;
         this.updatedAt = now;
     }
 

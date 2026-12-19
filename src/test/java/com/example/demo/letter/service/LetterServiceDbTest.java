@@ -82,6 +82,7 @@ class LetterServiceDbTest {
     @Autowired JsonMapper json;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
+    @MockitoBean com.example.demo.photo.CharacterFaces characterFaces;
     @MockitoBean com.example.demo.photo.PhotoStorage photoStorage;
 
     private Long owner;

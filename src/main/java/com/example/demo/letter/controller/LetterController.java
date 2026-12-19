@@ -9,12 +9,14 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
@@ -55,11 +57,19 @@ public class LetterController {
     }
 
     /** 편지 임시 저장. 보낸 칸만 바뀌고 응답은 204. */
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/{letterId}")
     public ResponseEntity<Void> save(@LoginUser Long userId, @PathVariable Long letterId,
                                      @RequestBody(required = false) LetterService.Patch patch) {
         letterService.saveDraft(userId, letterId,
                 patch != null ? patch : new LetterService.Patch(null, null, null, null, null, null));
+        return ResponseEntity.noContent().build();
+    }
+
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @DeleteMapping("/{letterId}/character-face")
+    public ResponseEntity<Void> removeCharacterFace(@LoginUser Long userId, @PathVariable Long letterId) {
+        letterService.removeCharacterFace(userId, letterId);
         return ResponseEntity.noContent().build();
     }
 

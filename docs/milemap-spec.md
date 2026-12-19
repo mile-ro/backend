@@ -112,6 +112,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 | 구분 | 저장 칸 | 보호 | 내용 |
 |---|---|---|---|
 | 본문, 본문 사진 | `letters.letter_data` (JSONB) | **앱 단계 암호화** | 암호화 전 값: `{ "content": "...", "photoKey": "letters/12/photo/uuid.jpg", "photoLayout": { "x":0.1, "y":0.2, "scale":1.2 } }` |
+| 캐릭터 얼굴 | `letters.character_face_key` (TEXT, nullable) | 비공개 S3 | 적용된 PNG의 객체 키. `NULL`이면 기본 얼굴 |
 | 봉투(오브제, 스티커, 누끼 키) | `letters.envelope` (JSONB) | 평문 | 도착 전에도 지도에 보여야 해서 암호화하지 않는다 |
 | 닉네임, 출발 지역, 상태 | 각 칸 | 평문 | 지도 핀과 조회에 필요 |
 | 한마디 `hanmadi` | `letters.hanmadi` | 평문 **[결정]** | 1:1 전용. 크리스마스 편지에서는 항상 `null`. 1:1 편지의 암호화 여부는 암호화 이슈에서 일반 편지 처리와 함께 다룬다 |
@@ -297,12 +298,14 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
   "envelopeImageUrl": null,
   "content": "본문",
   "photo": { "url": "https://s3...", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } },
+  "characterFaceUrl": null,
   "departureSigunguCode": "26350",
   "status": "DRAFT",
   "sealedAt": null
 }
 ```
 - 본문과 사진은 쓴 사람 본인이거나 도착한 뒤 받는 사람에게만 들어 있다. 그 밖에는 `null`이다. 도착 전에는 받는 사람에게 `content`와 `photo`를 절대 주지 않는다.
+- `characterFaceUrl`은 작성자 또는 편지가 도착한 수신자에게만 내려가는 임시 읽기 URL이다. 기본 얼굴이거나 도착 전이면 `null`이다.
 - 12/25에 받은 편지를 여는 건 이 API가 아니라 「받은 편지 열기」다(개봉 시각을 기록해야 해서).
 - `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404` 없는 편지.
 
@@ -342,9 +345,9 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
    ```json
    { "key": "letters/12/photo/uuid.jpg", "uploadUrl": "https://s3..." }
    ```
-   - `purpose`: `LETTER_PHOTO`(본문 사진) 또는 `ENVELOPE_IMAGE`(누끼). **[결정]** 이 두 값으로 고정하고 backend#35에 통보한다.
+   - `purpose`는 `LETTER_PHOTO`(본문 사진), `ENVELOPE_IMAGE`(누끼), `CHARACTER_FACE`(캐릭터 얼굴) 중 하나다.
    - `contentLength`는 서명에 포함된다. 서명과 다른 크기나 형식으로 올리면 S3가 막는다.
-   - 주소는 **60초** 유효, 최대 **5MB**.
+   - 주소는 **60초** 동안 유효하다. 본문 사진과 누끼는 최대 **5MB**, 캐릭터 얼굴은 최대 **1 MiB**다.
 2. `PUT {uploadUrl}`: S3에 파일을 직접 올린다(우리 서버를 거치지 않는다).
 3. 본문 사진이면 위 `PATCH /api/letters/{letterId}`(임시 저장)에 `photoKey`를 실어 붙인다. 붙이기 전용 `PUT …/photo`는 없다.
    ```json
@@ -357,6 +360,8 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
    누끼면 3단계 대신 위 PATCH의 `envelopeImageKey`로 묶는다.
 
 `DELETE /api/letters/{letterId}/photo` → `204` 사진 빼기.
+
+캐릭터 얼굴 업로드·적용·제거 계약은 [API 명세의 캐릭터 얼굴 절](milemap-api.md#캐릭터-얼굴-적용교체제거-91)을 따른다. 초안에서 의상과 별도로 관리한다.
 
 ### POST `/api/letters/{letterId}/seal` 봉인하기
 요청 본문 없음. **[명세]**
@@ -406,6 +411,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
   "content": "혜지야 메리 크리스마스!",
   "hanmadi": null,
   "photo": { "url": "https://s3...", "layout": { "x": 0.1, "y": 0.2, "scale": 1.2 } },
+  "characterFaceUrl": null,
   "departureSigunguCode": "26350",
   "arrivalSigunguCode": "11440",
   "departedAt": "2026-12-03T21:10:00+09:00",
@@ -415,6 +421,7 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 - `recipientName`은 마일맵 주인 이름(`maps.name`), `arrivalSigunguCode`는 주인 지역.
 - `hanmadi`는 크리스마스 편지에서 항상 `null`.
 - `photo`는 사진이 없으면 `null`. `url`, `envelopeImageUrl`은 짧게 유효한 S3 읽기 주소.
+- `characterFaceUrl`은 비공개 S3의 임시 읽기 URL이다. 기본 얼굴이면 `null`이다.
 - 처음 열 때만 `first_opened_at`을 기록한다. 다시 열어도 `200`.
 - 권한과 시간은 `deliveries`(`recipient_user_id`, `arrived_at`)와 서버 시각으로 판단한다.
 
@@ -469,6 +476,6 @@ CREATE UNIQUE INDEX letters_map_nickname_uq ON letters (map_id, sender_nickname)
 
 - OPENED는 C07, READY_TO_OPEN은 C05, 0통이면 C05 변형.
 - 누끼 스티커는 테두리·크기·회전을 이미지에 구워서 올린다. 서버는 완성된 이미지의 키(`envelopeImageKey`)만 저장한다. 일반 스티커 `stickers[]`에는 선택 칸 `scale`(기본 1), `rotation`(기본 0)을 둔다.
-- 사진 올리기: 붙이기도 임시 저장 `PATCH`의 `photoKey`·`photoLayout`(`{x,y,scale}`)으로 한다(PUT 없음, backend#56). `purpose`는 `LETTER_PHOTO`, `ENVELOPE_IMAGE` 두 개로 우리가 먼저 고정한다.
+- 사진 올리기: 붙이기도 임시 저장 `PATCH`의 `photoKey`·`photoLayout`(`{x,y,scale}`)으로 한다(PUT 없음, backend#56). 캐릭터 얼굴 업로드용 `CHARACTER_FACE`는 #91에서 추가했다.
 - 암호화 필수, `hanmadi`는 평문. 암호화는 #34와 별도 이슈로 나눈다(`LetterDataCipher`, 키 설정, 옛 데이터 처리, 테스트).
 - 관리 링크 토큰은 본문 `{token}`, 초안 응답은 기존 초안 `200`, 새 초안 `201`.

@@ -142,7 +142,8 @@ public class OpenApiConfig {
                 | 409 | `ALREADY_SEALED` | 봉인된 편지 |
                 """, C02));
         SPECS.put("GET /api/letters/{letterId}", new Spec("편지 하나 보기", Auth.REQUIRED, """
-                쓰던 편지 다시 불러오기와 봉인 확인 요약. **쓴 사람**은 본문·사진까지, **받는 사람**은 도착한 뒤에만 본문·사진을 본다(그 전엔 `content`·`photo`가 null).
+                쓰던 편지 다시 불러오기와 봉인 확인 요약. **쓴 사람**과 **도착한 편지의 받는 사람**에게 본문·사진·캐릭터 얼굴을 보여준다.
+                `characterFaceUrl`은 임시 읽기 주소이며, 기본 얼굴 또는 도착 전이면 null이다. 도착 전에는 `content`와 `photo`도 null이다.
                 `sealedAt`은 KST 오프셋(`+09:00`). 12/25에 받은 편지를 여는 것은 이 API가 아니라 `open`이다.
 
                 | 상태 | code | 의미 |
@@ -155,7 +156,9 @@ public class OpenApiConfig {
         SPECS.put("PATCH /api/letters/{letterId}", new Spec("편지 임시 저장", Auth.REQUIRED, """
                 **보낸 칸만** 바뀐다. 성공은 204(본문 없음). 본문·사진 위치·사진 키는 암호화되어 저장되고, 봉투·출발 지역은 평문이다.
                 `photoKey`는 `letters/{letterId}/photo/…`만 받고 S3에 실제로 올라가 있어야 한다. `senderNickname`은 직접 적은 닉네임(앞뒤 공백을 빼고 1~10자).
-                판정 순서: 없음 → 내 편지 아님 → 봉인됨 → 닫힘 → 값 검증 → 닉네임.
+                `characterFaceKey`에는 `CHARACTER_FACE`로 발급받아 업로드한 key를 넣는다. 발급 후 24시간 안에 연결하며, 현재 연결된 key는 그대로 재시도할 수 있다.
+                얼굴 키를 생략하면 기존 얼굴을 유지한다. 교체에 실패하면 이전 얼굴이 유지된다.
+                판정 순서: 없음 → 내 편지 아님 → 1:1 편지 → 봉인됨 → 닫힘 → 값 검증 → 닉네임 → 얼굴.
 
                 | 상태 | code | 의미 |
                 |---|---|---|
@@ -167,20 +170,23 @@ public class OpenApiConfig {
                 | 400 | `INVALID_PHOTO_KEY` | 이 편지의 사진 폴더 key가 아님 |
                 | 400 | `PHOTO_MISMATCH` | 올라간 파일이 허용 조건과 다름 |
                 | 400 | `NICKNAME_REQUIRED` / `NICKNAME_TOO_LONG` / `INVALID_NICKNAME` | 닉네임이 비었음 / 10자 초과 / 제어문자 있음 |
+                | 400 | `INVALID_CHARACTER_FACE_KEY` / `INVALID_CHARACTER_FACE` | 이 편지에 연결할 수 없는 키 / 규격에 맞지 않는 PNG |
                 | 401 | `NO_SESSION` | 세션 없음 |
                 | 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
                 | 404 | `LETTER_NOT_FOUND` / `PHOTO_NOT_UPLOADED` | 없는 편지 / 올라가지 않은 사진 |
                 | 409 | `ALREADY_SEALED` / `MAILBOX_CLOSED` | 봉인됨 / 12/25 0시 지남 |
                 """, C02, A03, A03B));
         SPECS.put("POST /api/letters/{letterId}/photo/upload-url", new Spec("사진 업로드 주소 받기", Auth.REQUIRED, """
-                사진 올리기 3단계 중 1단계. `purpose`는 `LETTER_PHOTO`(본문 사진) 또는 `ENVELOPE_IMAGE`(누끼).
-                2단계: 받은 `uploadUrl`로 S3에 `PUT`(서명과 같은 `Content-Type`·`Content-Length`, **60초** 유효, 최대 5MB).
-                3단계: 본문 사진이면 PATCH의 `photoKey`(+`photoLayout`), 누끼면 PATCH의 `envelopeImageKey`.
+                `purpose`는 `LETTER_PHOTO`(본문 사진), `ENVELOPE_IMAGE`(누끼), `CHARACTER_FACE`(캐릭터 얼굴).
+                받은 `uploadUrl`로 S3에 `PUT`한다(서명과 같은 `Content-Type`·`Content-Length`, **60초** 유효).
+                캐릭터 얼굴은 작성자 소유의 마일맵 초안에서 가로·세로 각각 200px 이하인 투명 PNG, 최대 1 MiB를 올린다. 본문 사진과 누끼의 한도는 5MB다.
+                업로드 후 PATCH에 각각 `photoKey`(+`photoLayout`), `envelopeImageKey`, `characterFaceKey`를 보낸다.
 
                 | 상태 | code | 의미 |
                 |---|---|---|
                 | 200 | | `{key, uploadUrl}` |
                 | 400 | `UNSUPPORTED_CONTENT_TYPE` / `INVALID_CONTENT_LENGTH` / `PHOTO_TOO_LARGE` / `INVALID_PURPOSE` | 형식·크기·용도 오류 |
+                | 400 | `INVALID_CHARACTER_FACE` | 얼굴의 형식 또는 크기 선언 오류 |
                 | 401 | `NO_SESSION` | 세션 없음 |
                 | 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
                 | 404 | `LETTER_NOT_FOUND` | 없는 편지 |
@@ -197,6 +203,17 @@ public class OpenApiConfig {
                 | 404 | `LETTER_NOT_FOUND` | 없는 편지 |
                 | 409 | `ALREADY_SEALED` / `MAILBOX_CLOSED` | 봉인됨 / 12/25 0시 지남 |
                 """, C02));
+        SPECS.put("DELETE /api/letters/{letterId}/character-face", new Spec("캐릭터 얼굴 제거", Auth.REQUIRED, """
+                작성자 초안의 캐릭터 얼굴을 기본 얼굴로 되돌린다. 이미 기본 얼굴이어도 204를 반환한다.
+
+                | 상태 | code | 의미 |
+                |---|---|---|
+                | 204 | | 제거 완료 또는 기본 얼굴 |
+                | 401 | `NO_SESSION` | 세션 없음 |
+                | 403 | `NOT_LETTER_OWNER` | 내 편지가 아님 |
+                | 404 | `LETTER_NOT_FOUND` | 없는 편지 또는 내 1:1 편지 |
+                | 409 | `ALREADY_SEALED` / `MAILBOX_CLOSED` | 봉인됨 / 작성 기간 종료 |
+                """, C02));
         SPECS.put("POST /api/letters/{letterId}/seal", new Spec("봉인하기", Auth.REQUIRED, """
                 한 트랜잭션으로 편지를 `SEALED`로 바꾸고 마일맵 주인에게 가는 배송(`deliveries`) 한 줄을 만든다. 크리스마스 편지의 `shareUrl`은 항상 null.
                 필수: 본문, 출발 지역. 봉인한 뒤에는 고칠 수 없다.
@@ -212,6 +229,7 @@ public class OpenApiConfig {
                 """, A08));
         SPECS.put("POST /api/letters/{letterId}/open", new Spec("받은 편지 열기", Auth.REQUIRED, """
                 마일맵 주인이 12/25 0시 이후 한 통씩 연다. 처음 열 때만 `first_opened_at`을 기록하고 다시 열어도 200. `hanmadi`는 항상 null,
+                `characterFaceUrl`은 임시 읽기 주소이며 기본 얼굴이면 null이다.
                 `departedAt`·`arrivedAt`은 KST 오프셋(`+09:00`). 시즌 종료(`CLOSED`) 뒤에도 열 수 있다.
 
                 | 상태 | code | 의미 |

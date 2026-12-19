@@ -27,10 +27,16 @@ public class PhotoService {
     private final LetterDataCipher cipher;
     private final ObjectMapper json;
     private final Clock clock;
+    private final CharacterFaces characterFaces;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public PhotoStorage.UploadUrl issueUploadUrl(Long userId, Long letterId, String purpose,
                                                  String contentType, long contentLength) {
+        if (PhotoPurpose.CHARACTER_FACE.name().equals(purpose)) {
+            Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+            letter.requireEditableMailbox(userId, clock.instant());
+            return characterFaces.issue(letterId, contentType, contentLength);
+        }
         editableLetter(userId, letterId, false);
         return storage.issueUploadUrl(letterId, purpose, contentType, contentLength);
     }

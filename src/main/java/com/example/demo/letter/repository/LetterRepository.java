@@ -33,4 +33,8 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Letter l where l.id = :id")
     Optional<Letter> findByIdForUpdate(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select l from Letter l where l.id = :id")
+    Optional<Letter> findByIdForShare(Long id);
 }
