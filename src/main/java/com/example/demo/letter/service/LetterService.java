@@ -12,12 +12,14 @@ import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.repository.MileMapRepository;
+import com.example.demo.photo.CharacterFaces;
 import com.example.demo.photo.PhotoStorage;
 import com.example.demo.photo.exception.PhotoErrorCode;
 import com.example.demo.photo.exception.PhotoException;
 import com.example.demo.sigungu.SigunguCatalog;
 import com.example.demo.sigungu.exception.SigunguException;
 import com.example.demo.user.repository.UserRepository;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Set;
@@ -46,6 +48,7 @@ public class LetterService {
     private final Clock clock;
     private final DeliveryRepository deliveries;
     private final PhotoStorage photoStorage;
+    private final CharacterFaces characterFaces;
 
     private static final int MAX_DECORATION_CHARS = 16_384;
     private static final int MAX_CONTENT_CHARS = 1_000;
@@ -98,7 +101,9 @@ public class LetterService {
     /** PATCH 본문. 보낸 칸(null이 아닌 칸)만 바뀐다. */
     public record Patch(String content, JsonNode photoLayout, String envelopeDesign,
                         JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey,
-                        String senderNickname) {
+                        String senderNickname,
+                        @Schema(description = "CHARACTER_FACE 업로드 응답의 key. 생략하면 기존 얼굴 유지")
+                        String characterFaceKey) {
         public Patch(String content, JsonNode photoLayout, String envelopeDesign,
                      JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode) {
             this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, null, null);
@@ -107,6 +112,13 @@ public class LetterService {
         public Patch(String content, JsonNode photoLayout, String envelopeDesign,
                      JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey) {
             this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, photoKey, null);
+        }
+
+        public Patch(String content, JsonNode photoLayout, String envelopeDesign,
+                     JsonNode envelopeDecoration, String envelopeImageKey, String sigunguCode, String photoKey,
+                     String senderNickname) {
+            this(content, photoLayout, envelopeDesign, envelopeDecoration, envelopeImageKey, sigunguCode, photoKey,
+                    senderNickname, null);
         }
 
         public Patch { // JSON null은 NullNode로 들어오므로 「안 보냄」과 같게 본다
@@ -122,12 +134,20 @@ public class LetterService {
     @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
         Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
-        requireEditableMailboxLetter(userId, letter);
+        letter.requireEditableMailbox(userId, clock.instant());
 
         validate(letterId, p);
         if (p.senderNickname() != null) letter.changeNickname(p.senderNickname().strip(), clock.instant()); // 직접 적은 닉네임(빈 값 · 10자 초과면 400, 같은 트랜잭션이라 아무것도 저장 안 됨)
         letter.saveDraft(mergeEnvelope(letter.getEnvelope(), p), mergeData(letter.getLetterData(), p),
                 p.sigunguCode(), clock.instant());
+        if (p.characterFaceKey() != null) characterFaces.attach(letter, p.characterFaceKey());
+    }
+
+    @Transactional
+    public void removeCharacterFace(Long userId, Long letterId) {
+        Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        letter.requireEditableMailbox(userId, clock.instant());
+        characterFaces.detach(letter);
     }
 
     /**
@@ -238,19 +258,11 @@ public class LetterService {
         return cipher.encrypt(data.toString());
     }
 
-    /** 편집 API 공통 판정: 내 편지 아님(403) → 1:1 편지는 대상 아님(404) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED). */
-    private void requireEditableMailboxLetter(Long userId, Letter letter) {
-        if (!letter.getSender().getId().equals(userId)) throw new LetterException(NOT_LETTER_OWNER);
-        if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND);
-        if (letter.getStatus() == LetterStatus.SEALED) throw new LetterException(ALREADY_SEALED);
-        if (!clock.instant().isBefore(letter.getMileMap().getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
-    }
-
-    /** 닉네임 다시 뽑기. 판정 순서는 saveDraft와 같다(requireEditableMailboxLetter). */
+    /** 닉네임 다시 뽑기. 판정 순서는 saveDraft와 같다. */
     @Transactional
     public String rerollNickname(Long userId, Long letterId) {
         Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
-        requireEditableMailboxLetter(userId, letter);
+        letter.requireEditableMailbox(userId, clock.instant());
         letter.changeNickname(nickname(letter.getMileMap(), letter.getSenderNickname()), clock.instant());
         return letter.getSenderNickname();
     }

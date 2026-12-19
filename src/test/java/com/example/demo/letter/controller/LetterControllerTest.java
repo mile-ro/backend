@@ -213,7 +213,7 @@ class LetterControllerTest {
     @Test
     void 편지_열기는_200으로_본문을_준다() {
         given(letterOpenService.open(42L, 12L)).willReturn(new LetterOpenService.Opened("커비", "혜지", "SOCK", null, null,
-                "본문", null, null, "11110", "11440", null, null));
+                "본문", null, null, "11110", "11440", null, null, null));
 
         assertThat(post("/api/letters/12/open", null)).hasStatus(200).bodyJson().isLenientlyEqualTo(
                 "{\"senderNickname\":\"커비\",\"recipientName\":\"혜지\",\"content\":\"본문\",\"hanmadi\":null,\"photo\":null}");
@@ -236,7 +236,7 @@ class LetterControllerTest {
     @Test
     void 편지_하나_보기는_요약을_내려준다() {
         given(letterViewService.view(42L, 12L)).willReturn(new LetterViewService.View(12L, "커비", "SOCK", null,
-                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null));
+                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null, null));
 
         MvcTestResult result = mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange();
 
@@ -255,9 +255,9 @@ class LetterControllerTest {
     @Test
     void 편지_열기와_편지_하나_보기_응답은_캐시하지_않는다() {
         given(letterOpenService.open(42L, 12L)).willReturn(new LetterOpenService.Opened("커비", "혜지", "SOCK", null, null,
-                "본문", null, null, "11110", "11440", null, null));
+                "본문", null, null, "11110", "11440", null, null, null));
         given(letterViewService.view(42L, 12L)).willReturn(new LetterViewService.View(12L, "커비", "SOCK", null,
-                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null));
+                null, "본문", null, "11110", com.example.demo.letter.domain.LetterStatus.DRAFT, null, null));
 
         MvcTestResult opened = post("/api/letters/12/open", null);
         MvcTestResult viewed = mvc.get().uri("/api/letters/12").cookie(new Cookie(SessionCookies.NAME, "good")).exchange();

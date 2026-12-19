@@ -64,6 +64,7 @@ class PhotoServiceDbTest {
     @Autowired JsonMapper json;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
+    @MockitoBean CharacterFaces characterFaces;
     @MockitoBean PhotoStorage storage;
 
     private Long owner;

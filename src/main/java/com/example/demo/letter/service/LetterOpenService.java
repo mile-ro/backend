@@ -8,6 +8,7 @@ import com.example.demo.letter.domain.Letter;
 import com.example.demo.letter.exception.LetterException;
 import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.photo.PhotoReadUrls;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -36,7 +37,9 @@ public class LetterOpenService {
     public record Opened(String senderNickname, String recipientName, String envelopeDesign, JsonNode envelopeDecoration,
                          String envelopeImageUrl, String content, String hanmadi, Photo photo,
                          String departureSigunguCode, String arrivalSigunguCode, OffsetDateTime departedAt,
-                         OffsetDateTime arrivedAt) {}
+                         OffsetDateTime arrivedAt,
+                         @Schema(description = "캐릭터 얼굴의 임시 읽기 URL. 기본 얼굴이면 null", nullable = true)
+                         String characterFaceUrl) {}
 
     /** 판정 순서: 없는 편지·배송(404) → 받는 사람 아님(403) → 도착 전(409). 처음 열 때만 first_opened_at을 남긴다. */
     @Transactional
@@ -57,7 +60,8 @@ public class LetterOpenService {
                 text(envelope, "design"), envelope == null ? null : envelope.get("decoration"),
                 photoUrls.urlOrNull(text(envelope, "envelopeImageKey")), text(data, "content"), null, photo,
                 letter.getDepartureSigunguCode(), d.getArrivalSigunguCode(),
-                letter.getSealedAt().atZone(KST).toOffsetDateTime(), d.getArrivedAt().atZone(KST).toOffsetDateTime());
+                letter.getSealedAt().atZone(KST).toOffsetDateTime(), d.getArrivedAt().atZone(KST).toOffsetDateTime(),
+                photoUrls.urlOrNull(letter.getCharacterFaceKey()));
     }
 
     private static String text(JsonNode node, String field) {

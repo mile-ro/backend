@@ -82,4 +82,19 @@ class OpenApiConfigTest {
         assertThat(docs.at("/paths/~1api~1letters~1{letterId}~1seal/post/security/0/sessionCookie").isMissingNode()).isFalse();
         assertThat(docs.toString()).doesNotContain("\"name\":\"userId\"");
     }
+
+    @Test
+    void 캐릭터_얼굴_업로드_저장_열람_제거_계약이_표시된다() {
+        JsonNode docs = docs();
+
+        assertThat(docs.at("/components/schemas/UploadUrlRequest/properties/purpose/enum").toString())
+                .contains("CHARACTER_FACE");
+        assertThat(docs.at("/components/schemas/Patch/properties/characterFaceKey/type").asString()).isEqualTo("string");
+        assertThat(docs.at("/components/schemas/View/properties/characterFaceUrl/type").toString())
+                .contains("\"string\"", "\"null\"");
+        assertThat(docs.at("/components/schemas/Opened/properties/characterFaceUrl/type").toString())
+                .contains("\"string\"", "\"null\"");
+        assertThat(docs.at("/paths/~1api~1letters~1{letterId}~1character-face/delete/responses/204").isMissingNode())
+                .isFalse();
+    }
 }

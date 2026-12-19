@@ -26,6 +26,10 @@ public class PhotoReadUrls {
         this.ttl = Duration.ofSeconds(ttlSeconds);
     }
 
+    Duration ttl() {
+        return ttl;
+    }
+
     /** key가 없거나 우리가 발급한 모양이 아니면 null. 이상한 값 하나 때문에 지도 전체가 실패하지 않게 한다. */
     public String urlOrNull(String key) {
         if (key == null) return null;

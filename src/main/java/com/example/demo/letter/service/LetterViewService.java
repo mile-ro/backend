@@ -10,6 +10,7 @@ import com.example.demo.letter.exception.LetterException;
 import com.example.demo.letter.infra.LetterDataCipher;
 import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.photo.PhotoReadUrls;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -38,15 +39,18 @@ public class LetterViewService {
 
     public record View(Long letterId, String senderNickname, String envelopeDesign, JsonNode envelopeDecoration,
                        String envelopeImageUrl, String content, Photo photo, String departureSigunguCode,
-                       LetterStatus status, OffsetDateTime sealedAt) {}
+                       LetterStatus status, OffsetDateTime sealedAt,
+                       @Schema(description = "캐릭터 얼굴의 임시 읽기 URL. 기본 얼굴이거나 열람 전이면 null", nullable = true)
+                       String characterFaceUrl) {}
 
     /**
      * 쓴 사람은 언제나 본문·사진까지 본다. 받는 사람은 도착한 뒤에만 본문·사진을 보고, 도착 전엔 그 칸이 null이다.
      * 쓴 사람도 받는 사람도 아니면 403. 1:1 편지(마일맵 없음)는 이 API 대상이 아니라 404.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public View view(Long userId, Long letterId) {
-        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        // 얼굴을 교체하기 전에 읽기 URL 발급을 끝내야 이전 URL의 만료 시각을 보장할 수 있다.
+        Letter letter = letters.findByIdForShare(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
         if (letter.getMileMap() == null) throw new LetterException(LETTER_NOT_FOUND);
 
         boolean mine = letter.getSender().getId().equals(userId);
@@ -67,7 +71,8 @@ public class LetterViewService {
                 text(envelope, "design"), envelope == null ? null : envelope.get("decoration"),
                 photoUrls.urlOrNull(text(envelope, "envelopeImageKey")), content, photo,
                 letter.getDepartureSigunguCode(), letter.getStatus(),
-                letter.getSealedAt() == null ? null : letter.getSealedAt().atZone(KST).toOffsetDateTime());
+                letter.getSealedAt() == null ? null : letter.getSealedAt().atZone(KST).toOffsetDateTime(),
+                canReadBody ? photoUrls.urlOrNull(letter.getCharacterFaceKey()) : null);
     }
 
     private boolean isRecipient(Letter letter, Long userId) {
