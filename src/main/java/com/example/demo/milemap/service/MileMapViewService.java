@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -142,7 +143,7 @@ public class MileMapViewService {
     private View withMyFaces(Built built, Long viewerUserId) {
         View v = built.view();
         if (viewerUserId == null) return v;
-        List<Pin> pins = new java.util.ArrayList<>(v.pins());
+        List<Pin> pins = new ArrayList<>(v.pins());
         for (int i = 0; i < pins.size(); i++) {
             if (!viewerUserId.equals(built.senderIds().get(i))) continue;
             Pin p = pins.get(i);
