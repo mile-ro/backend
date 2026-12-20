@@ -48,21 +48,21 @@ class MeControllerTest {
 
     @Test
     void 마일맵이_있으면_명세의_네_칸을_모두_준다() {
-        given(meService.me(42L)).willReturn(new MeService.Me(MAP, true, null, false));
+        given(meService.me(42L)).willReturn(new MeService.Me(MAP, "혜지", true, null, false));
 
         MvcTestResult result = me();
 
         assertThat(result).hasStatus(200).bodyJson().isStrictlyEqualTo(
-                "{\"milemapId\":\"" + MAP + "\",\"hasMailbox\":true,\"draftLetterId\":null,\"emailVerified\":false}");
+                "{\"milemapId\":\"" + MAP + "\",\"milemapName\":\"혜지\",\"hasMailbox\":true,\"draftLetterId\":null,\"emailVerified\":false}");
         assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
     }
 
     @Test
     void 마일맵이_없어도_칸을_빼지_않고_null로_준다() {
-        given(meService.me(42L)).willReturn(new MeService.Me(null, false, null, true));
+        given(meService.me(42L)).willReturn(new MeService.Me(null, null, false, null, true));
 
         assertThat(me()).hasStatus(200).bodyJson().isStrictlyEqualTo(
-                "{\"milemapId\":null,\"hasMailbox\":false,\"draftLetterId\":null,\"emailVerified\":true}");
+                "{\"milemapId\":null,\"milemapName\":null,\"hasMailbox\":false,\"draftLetterId\":null,\"emailVerified\":true}");
     }
 
     @Test

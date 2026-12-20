@@ -59,7 +59,7 @@ class MeServiceDbTest {
 
     @Test
     void 처음_온_사람은_마일맵도_인증도_없다() {
-        assertThat(service.me(hyeji.getId())).isEqualTo(new MeService.Me(null, false, null, false));
+        assertThat(service.me(hyeji.getId())).isEqualTo(new MeService.Me(null, null, false, null, false));
     }
 
     @Test
@@ -69,6 +69,7 @@ class MeServiceDbTest {
         MeService.Me me = service.me(hyeji.getId());
 
         assertThat(me.milemapId()).isEqualTo(mine.getPublicId());
+        assertThat(me.milemapName()).isEqualTo(mine.getName()); // 마일맵이 있으면 이름도 반드시 있다(프론트 모달 문구가 기대는 약속)
         assertThat(me.hasMailbox()).isTrue();
     }
 
@@ -83,7 +84,7 @@ class MeServiceDbTest {
     void 장소_우체통만_있으면_내_마일맵으로_치지_않는다() {
         mapOf(hyeji, MileMapKind.PLACE);
 
-        assertThat(service.me(hyeji.getId())).isEqualTo(new MeService.Me(null, false, null, false));
+        assertThat(service.me(hyeji.getId())).isEqualTo(new MeService.Me(null, null, false, null, false));
     }
 
     @Test
