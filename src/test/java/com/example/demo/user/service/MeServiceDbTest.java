@@ -69,6 +69,7 @@ class MeServiceDbTest {
         MeService.Me me = service.me(hyeji.getId());
 
         assertThat(me.milemapId()).isEqualTo(mine.getPublicId());
+        assertThat(me.milemapName()).isEqualTo(mine.getName()); // 마일맵이 있으면 이름도 반드시 있다(프론트 모달 문구가 기대는 약속)
         assertThat(me.hasMailbox()).isTrue();
     }
 
