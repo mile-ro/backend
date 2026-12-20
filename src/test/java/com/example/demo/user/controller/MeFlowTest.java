@@ -59,7 +59,7 @@ class MeFlowTest {
 
         assertThat(mvc.get().uri("/api/me").cookie(new Cookie(SessionCookies.NAME, friend)).exchange())
                 .hasStatus(200).bodyJson().isStrictlyEqualTo(
-                        "{\"milemapId\":null,\"hasMailbox\":false,\"draftLetterId\":null,\"emailVerified\":false}");
+                        "{\"milemapId\":null,\"milemapName\":null,\"hasMailbox\":false,\"draftLetterId\":null,\"emailVerified\":false}");
     }
 
     @Test
@@ -73,6 +73,6 @@ class MeFlowTest {
 
         assertThat(mvc.get().uri("/api/me").cookie(new Cookie(SessionCookies.NAME, owner)).exchange())
                 .hasStatus(200).bodyJson().isStrictlyEqualTo("{\"milemapId\":\"" + map.getPublicId()
-                        + "\",\"hasMailbox\":true,\"draftLetterId\":null,\"emailVerified\":false}");
+                        + "\",\"milemapName\":\"혜지\",\"hasMailbox\":true,\"draftLetterId\":null,\"emailVerified\":false}");
     }
 }

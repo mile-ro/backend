@@ -72,7 +72,7 @@ public class OpenApiConfig {
                 | 200 | 이미 쓸 수 있는 쿠키가 있음 |
                 """, A01, C01));
         SPECS.put("GET /api/me", new Spec("내 상태 보기", Auth.REQUIRED, """
-                `milemapId`는 내가 만든 마일맵(없으면 null), `draftLetterId`는 지금 항상 null.
+                `milemapId`·`milemapName`은 내가 만든 마일맵의 ID와 이름(없으면 null), `draftLetterId`는 지금 항상 null.
                 **401 `NO_SESSION`은 에러가 아니라 「처음 온 사람」 신호**로 쓴다. `Cache-Control: no-store`.
                 """, A01, C09));
         SPECS.put("POST /api/milemaps", new Spec("마일맵 만들기", Auth.REQUIRED, """
