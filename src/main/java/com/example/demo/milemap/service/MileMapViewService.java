@@ -62,17 +62,21 @@ public class MileMapViewService {
 
     public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
                       String departureSigunguCode, OffsetDateTime departedAt,
-                      OffsetDateTime arrivedAt, OffsetDateTime openedAt) {}
+                      OffsetDateTime arrivedAt, OffsetDateTime openedAt,
+                      String characterFaceUrl) {}
 
     public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
                        String ownerSigunguCode, List<Pin> pins, boolean isOwner, int unlockScore) {}
+
+    /** 캐시에 두는 완성본. 얼굴은 보는 사람마다 달라서 키만 들고 있다가 요청마다 본인 것에만 주소를 붙인다. */
+    private record Built(View view, List<Long> senderIds, List<String> faceKeys) {}
 
     private record Head(MileMap map, MapStamp stamp) {}
 
     private record Sig(String name, Instant opensAt, String homeSigunguCode, MapStamp stamp) {}
 
     /** 캐시 한 칸. view는 만드는 중이어도 들어 있어서, 같은 확인값으로 몰린 요청은 같은 future를 기다린다. */
-    private record Entry(Sig sig, Instant startedAt, CompletableFuture<View> view) {
+    private record Entry(Sig sig, Instant startedAt, CompletableFuture<Built> view) {
         /**
          * 같은 확인값이고, 만드는 중이거나 완료된 지 TTL이 안 지났으면 재사용한다.
          * 만드는 중인 것은 TTL로 판단하지 않는다. DB가 느려 2초를 넘겨도 새로 만들면 중복 조회가 쌓여 부하만 키운다.
@@ -130,10 +134,27 @@ public class MileMapViewService {
                 throw e;
             }
         }
-        return await(entry.view());
+        Built built = await(entry.view());
+        return withMyFaces(built, viewerUserId);
     }
 
-    private static View await(CompletableFuture<View> future) {
+    /** 내가 보낸 편지의 핀에만 얼굴 주소를 붙인다. 남이 보낸 편지의 얼굴은 주인에게도 내려주지 않는다. */
+    private View withMyFaces(Built built, Long viewerUserId) {
+        View v = built.view();
+        if (viewerUserId == null) return v;
+        List<Pin> pins = new java.util.ArrayList<>(v.pins());
+        for (int i = 0; i < pins.size(); i++) {
+            if (!viewerUserId.equals(built.senderIds().get(i))) continue;
+            Pin p = pins.get(i);
+            pins.set(i, new Pin(p.letterId(), p.senderNickname(), p.envelopeDesign(), p.envelopeImageUrl(),
+                    p.departureSigunguCode(), p.departedAt(), p.arrivedAt(), p.openedAt(),
+                    photoReadUrls.urlOrNull(built.faceKeys().get(i))));
+        }
+        return new View(v.milemapId(), v.name(), v.status(), v.letterCount(), v.ownerSigunguCode(),
+                pins, v.isOwner(), v.unlockScore());
+    }
+
+    private static <T> T await(CompletableFuture<T> future) {
         try {
             return future.join();
         } catch (CompletionException e) { // 다른 요청이 만들다 실패한 경우, 원래 예외로 돌려준다
@@ -143,7 +164,7 @@ public class MileMapViewService {
         }
     }
 
-    private View build(MileMap map, boolean isOwner, Instant now) {
+    private Built build(MileMap map, boolean isOwner, Instant now) {
         // 편지와 배송은 한 트랜잭션에서 읽어 서로 어긋나지 않게 한다.
         Loaded loaded = readOnly(() -> load(map));
         List<Letter> counted = loaded.counted();
@@ -151,8 +172,10 @@ public class MileMapViewService {
         MileMapStatus status = MileMapStatus.of(now, map.getOpensAt(), counted.size(), opened);
         List<Pin> pins = counted.stream()
                 .map(l -> toPin(l, isOwner, loaded.deliveryByLetter().get(l.getId()), now)).toList();
-        return new View(map.getPublicId(), map.getName(), status, counted.size(),
+        View view = new View(map.getPublicId(), map.getName(), status, counted.size(),
                 map.getHomeSigunguCode(), pins, isOwner, unlockScore(counted));
+        return new Built(view, counted.stream().map(l -> l.getSender().getId()).toList(),
+                counted.stream().map(Letter::getCharacterFaceKey).toList());
     }
 
     private record Loaded(List<Letter> counted, Map<Long, Delivery> deliveryByLetter) {}
@@ -193,7 +216,8 @@ public class MileMapViewService {
                 letter.getSealedAt().atZone(KST).toOffsetDateTime(),
                 arrived(delivery, now) ? delivery.getArrivedAt().atZone(KST).toOffsetDateTime() : null,
                 isOwner && letter.getFirstOpenedAt() != null
-                        ? letter.getFirstOpenedAt().atZone(KST).toOffsetDateTime() : null);
+                        ? letter.getFirstOpenedAt().atZone(KST).toOffsetDateTime() : null,
+                null);
     }
 
     private static boolean arrived(Delivery delivery, Instant now) {

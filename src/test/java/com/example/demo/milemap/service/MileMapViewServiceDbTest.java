@@ -200,6 +200,22 @@ class MileMapViewServiceDbTest {
     }
 
     @Test
+    void 캐릭터_얼굴_주소는_보낸_본인에게만_주고_주인에게도_남의_것은_주지_않는다() {
+        Letter mine = sealed("커비", NOW.minusSeconds(20));
+        Letter other = sealed("소니", NOW.minusSeconds(10));
+        sealed("우찬", NOW); // 얼굴을 안 넣은 편지
+        jdbc.update("UPDATE letters SET character_face_key = 'letters/1/character-face/a.png' WHERE letter_id = ?", mine.getId());
+        jdbc.update("UPDATE letters SET character_face_key = 'letters/2/character-face/b.png' WHERE letter_id = ?", other.getId());
+
+        assertThat(view(mine.getSender().getId()).pins()).extracting(Pin::characterFaceUrl)
+                .containsExactly("https://s3/letters/1/character-face/a.png", null, null);
+        assertThat(view(hyeji.getId()).pins()).extracting(Pin::characterFaceUrl).containsOnlyNulls();
+        assertThat(view(null).pins()).extracting(Pin::characterFaceUrl).containsOnlyNulls();
+        // 캐시에 본인 주소가 남아 다음 사람에게 새지 않는다
+        assertThat(view(null).pins()).extracting(Pin::characterFaceUrl).containsOnlyNulls();
+    }
+
+    @Test
     void 누끼가_없거나_봉투가_비었으면_모양과_주소는_null이다() {
         letter(map, "커비", "{\"design\":\"SOCK\"}", NOW);
         letter(map, "소니", "{}", NOW.plusSeconds(1));

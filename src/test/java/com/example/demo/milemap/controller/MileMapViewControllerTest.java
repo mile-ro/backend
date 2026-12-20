@@ -56,7 +56,7 @@ class MileMapViewControllerTest {
     }
 
     private static View view(boolean isOwner) {
-        Pin pin = new Pin(isOwner ? 12L : null, "커비", "SOCK", null, "26350", DEPARTED, null, null);
+        Pin pin = new Pin(isOwner ? 12L : null, "커비", "SOCK", null, "26350", DEPARTED, null, null, null);
         return new View(MAP, "혜지", MileMapStatus.COLLECTING, 1, "11440", List.of(pin), isOwner, 1);
     }
 
@@ -76,7 +76,7 @@ class MileMapViewControllerTest {
                 {"milemapId":"%s","name":"혜지","status":"COLLECTING","letterCount":1,"ownerSigunguCode":"11440",
                  "pins":[{"letterId":12,"senderNickname":"커비","envelopeDesign":"SOCK","envelopeImageUrl":null,
                           "departureSigunguCode":"26350","departedAt":"2026-12-03T21:10:00+09:00",
-                          "arrivedAt":null,"openedAt":null}],
+                          "arrivedAt":null,"openedAt":null,"characterFaceUrl":null}],
                  "isOwner":true,"shareUrl":"https://milero.kr/c/%s","unlockScore":1}""".formatted(MAP, MAP));
         assertThat(result).headers().hasValue(HttpHeaders.CACHE_CONTROL, "no-store");
     }
