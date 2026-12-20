@@ -200,6 +200,18 @@ class MileMapViewServiceDbTest {
     }
 
     @Test
+    void 캐릭터_얼굴_주소는_누가_봐도_핀에_담기고_없으면_null이다() {
+        Letter withFace = sealed("커비", NOW.minusSeconds(10));
+        sealed("소니", NOW); // 얼굴을 안 넣은 편지
+        jdbc.update("UPDATE letters SET character_face_key = 'letters/1/character-face/a.png' WHERE letter_id = ?", withFace.getId());
+
+        for (Long viewer : new Long[] {withFace.getSender().getId(), hyeji.getId(), null}) {
+            assertThat(view(viewer).pins()).extracting(Pin::characterFaceUrl)
+                    .containsExactly("https://s3/letters/1/character-face/a.png", null);
+        }
+    }
+
+    @Test
     void 누끼가_없거나_봉투가_비었으면_모양과_주소는_null이다() {
         letter(map, "커비", "{\"design\":\"SOCK\"}", NOW);
         letter(map, "소니", "{}", NOW.plusSeconds(1));

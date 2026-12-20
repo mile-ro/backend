@@ -62,7 +62,8 @@ public class MileMapViewService {
 
     public record Pin(Long letterId, String senderNickname, String envelopeDesign, String envelopeImageUrl,
                       String departureSigunguCode, OffsetDateTime departedAt,
-                      OffsetDateTime arrivedAt, OffsetDateTime openedAt) {}
+                      OffsetDateTime arrivedAt, OffsetDateTime openedAt,
+                      String characterFaceUrl) {}
 
     public record View(UUID milemapId, String name, MileMapStatus status, int letterCount,
                        String ownerSigunguCode, List<Pin> pins, boolean isOwner, int unlockScore) {}
@@ -193,7 +194,8 @@ public class MileMapViewService {
                 letter.getSealedAt().atZone(KST).toOffsetDateTime(),
                 arrived(delivery, now) ? delivery.getArrivedAt().atZone(KST).toOffsetDateTime() : null,
                 isOwner && letter.getFirstOpenedAt() != null
-                        ? letter.getFirstOpenedAt().atZone(KST).toOffsetDateTime() : null);
+                        ? letter.getFirstOpenedAt().atZone(KST).toOffsetDateTime() : null,
+                photoReadUrls.urlOrNull(letter.getCharacterFaceKey()));
     }
 
     private static boolean arrived(Delivery delivery, Instant now) {
