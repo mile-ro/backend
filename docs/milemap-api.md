@@ -264,6 +264,18 @@
 - 12/25에 받은 편지를 여는 건 이 API가 아니라 「받은 편지 열기」다(개봉 시각을 기록해야 해서).
 - `401` 세션 없음, `403 NOT_LETTER_OWNER`(내가 쓴 편지도 받은 편지도 아님), `404 LETTER_NOT_FOUND` 없는 편지 또는 1:1 편지. 이 API는 1:1 검사가 소유 검사보다 먼저라 남의 1:1 편지도 404다(`LetterViewService`). 응답은 `Cache-Control: no-store`(본문과 읽기 주소가 실린다).
 
+### GET `/api/stats/writers` 전체 작성자 수
+
+세션이 필요 없다. 스토리 카드에 쓴다(backend#95).
+
+```json
+{ "count": 1234 }
+```
+
+- 편지를 한 통 이상 봉인한 사람 수. 여러 통을 써도 1명이고, 쓰던 초안은 세지 않는다. 주인이 숨긴 편지는 센다.
+- 사람은 세션의 사용자 기준이라, 같은 사람이 다른 브라우저에서 쓰면 따로 센다.
+- 서버마다 1분 캐시한다. 최대 1분 늦을 수 있다.
+
 ### POST `/api/letters/{letterId}/nickname` 닉네임 다시 뽑기
 응답 `200` `{ "senderNickname": "아크" }` (바로 저장됨). **[명세]**
 
@@ -452,7 +464,7 @@ S3는 비공개로 운영한다. 서버 역할은 얼굴 업로드·보관 경�
 | A01 랜딩 | `GET /api/me`, `POST /api/sessions` |
 | A02, A07 | (호출 없음. 입력만) |
 | C00 관리 링크 저장 | `POST /api/milemaps` |
-| C03 내 마일맵 | `GET /api/milemaps/{id}` |
+| C03 내 마일맵 | `GET /api/milemaps/{id}`, `GET /api/stats/writers`(스토리 카드) |
 | C03-m·n, C07 | `POST /api/milemaps/{id}/manage-link` |
 | C01 친구 마일맵 | `GET /api/milemaps/{id}`, `POST /api/sessions` |
 | C02 편지 쓰기 | `POST /api/letters`, `POST …/nickname`, `GET /api/letters/{id}`(다시 불러오기), `PATCH …`, 사진 3단계 |

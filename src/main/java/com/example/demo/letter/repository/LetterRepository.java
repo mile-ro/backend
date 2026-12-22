@@ -29,6 +29,11 @@ public interface LetterRepository extends JpaRepository<Letter, Long> {
             + "from Letter l where l.mileMap.id = :mapId and l.status = :status and l.hiddenAt is null")
     MapStamp stampOf(Long mapId, LetterStatus status);
 
+    /** 편지를 한 통이라도 봉인한 사람 수(중복 제거). 주인이 나중에 숨긴 편지도 쓴 것은 맞으므로 센다. */
+    @Query("select count(distinct l.sender.id) from Letter l "
+            + "where l.status = com.example.demo.letter.domain.LetterStatus.SEALED")
+    long countSealedWriters();
+
     /** 읽고 고쳐 쓰는 작업(letter_data 병합 등)용. 같은 편지에 동시에 쓰면 뒤 요청이 앞 요청이 끝나길 기다린다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Letter l where l.id = :id")
