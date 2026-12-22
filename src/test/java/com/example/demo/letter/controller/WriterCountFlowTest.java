@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
-/** 진짜 DB로 누구를 세는지, 쿠키 없이 열리는지 확인한다. 값이 1시간 캐시되므로 이 클래스에서 API는 한 번만 부른다. */
+/** 진짜 DB로 누구를 세는지, 쿠키 없이 열리는지 확인한다. 값이 1분 캐시되므로 이 클래스에서 API는 한 번만 부른다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)

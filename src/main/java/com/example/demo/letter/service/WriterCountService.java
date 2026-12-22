@@ -8,11 +8,11 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Service;
 
-/** 편지를 봉인까지 마친 사람 수. 로그인 없이 부를 수 있어서, 요청이 몰려도 집계는 서버마다 1시간에 한 번만 한다. */
+/** 편지를 봉인까지 마친 사람 수. 로그인 없이 부를 수 있어서, 요청이 몰려도 집계는 서버마다 1분에 한 번만 한다. */
 @Service
 public class WriterCountService {
 
-    private static final Duration CACHE_TTL = Duration.ofHours(1);
+    private static final Duration CACHE_TTL = Duration.ofMinutes(1);
 
     private final LetterRepository letters;
     private final Cache<String, Long> cache;
