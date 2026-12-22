@@ -97,6 +97,9 @@ public class OpenApiConfig {
                 | 200 | | |
                 | 404 | `MAILBOX_NOT_FOUND` | 없는 마일맵(UUID 모양이 아닌 ID 포함) |
                 """, C03, C01, C05, C09));
+        SPECS.put("GET /api/stats/writers", new Spec("전체 작성자 수", Auth.NONE, """
+                스토리 카드용. 편지를 한 통 이상 봉인한 사람 수(중복 제거, 초안 제외). 서버마다 1시간 캐시해서 최대 1시간 늦을 수 있다.
+                """, C03));
         SPECS.put("POST /api/milemaps/sessions", new Spec("관리 링크로 주인 세션 받기", Auth.NONE, """
                 토큰은 URL이 아니라 **본문**으로 받는다. 200이면 그 마일맵 주인의 세션 `Set-Cookie`(기존 쿠키는 덮어씀). `Cache-Control: no-store`.
 
