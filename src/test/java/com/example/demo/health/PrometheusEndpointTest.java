@@ -29,6 +29,8 @@ class PrometheusEndpointTest {
                 .contains("hikaricp_connections_active") // DB 연결 수
                 .contains("http_server_requests_seconds_count") // 요청 수 (status 라벨로 5xx)
                 .contains("http_server_requests_seconds_bucket") // 응답 시간 구간 (slo 설정)
+                .contains("le=\"0.005\"") // 100ms 미만 구간 (없으면 백분위수가 90/95/99ms로 고정된다)
+                .contains("le=\"0.3\"") // Grafana 「0.3초 넘은 비율」이 직접 쓰는 구간
                 .contains("jvm_memory_used_bytes"); // 메모리
     }
 }
