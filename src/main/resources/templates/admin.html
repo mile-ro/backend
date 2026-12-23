@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마일로 관리자</title>
+<style>
+  /* 색·글꼴은 프론트 globals.css 토큰을 그대로 쓴다. 관리자 화면은 데스크톱 표가 많아 폭만 넓힌다 */
+  :root {
+    --color-bg: #ffffff; --color-surface: #f2f4f6; --color-line: #e5e8eb;
+    --color-text: #191f28; --color-sub: #8b95a1; --color-accent: #191f28;
+    --danger: #f04452; --danger-bg: #fff0f1; --ok-bg: #eaf8f0; --ok: #1a8a4a; --select: #f0f4ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--color-surface); color: var(--color-text); font-size: 14px; line-height: 1.5;
+         font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  button, input { font: inherit; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 24px; }
+  h1 { font-size: 22px; font-weight: 700; }
+  h2 { font-size: 17px; font-weight: 700; }
+  .sub { color: var(--color-sub); font-size: 13px; }
+  .card { background: var(--color-bg); border-radius: 16px; padding: 20px 24px; margin-bottom: 16px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 16px; }
+  .stat { background: var(--color-bg); border-radius: 16px; padding: 20px 24px; }
+  .stat b { display: block; font-size: 28px; font-weight: 700; margin-top: 4px; }
+  .notice { border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
+  .notice.ok { background: var(--ok-bg); color: var(--ok); }
+  .notice.warn { background: #fff8e6; color: #8a5a00; }
+  .notice code { display: block; margin-top: 6px; font-size: 13px; word-break: break-all; color: var(--color-text); user-select: all; }
+  .table-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; white-space: nowrap; }
+  th { color: var(--color-sub); font-weight: 500; font-size: 12px; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--color-line); }
+  td { padding: 10px; border-bottom: 1px solid var(--color-line); }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; }
+  td.wrap-text { white-space: normal; }
+  tbody tr:hover { background: var(--color-surface); }
+  tr.selected { background: var(--select); }
+  tr.dup { background: var(--danger-bg); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--color-surface); color: var(--color-sub); }
+  .pill.sealed { background: #e8f3ff; color: #1b64da; }
+  .pill.danger { background: var(--danger-bg); color: var(--danger); }
+  .link { color: #1b64da; text-decoration: none; }
+  .link:hover { text-decoration: underline; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text], input:not([type]) { height: 40px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-bg); min-width: 0; }
+  input:focus { outline: 2px solid var(--color-accent); outline-offset: -1px; }
+  .btn { height: 40px; padding: 0 16px; border: 0; border-radius: 10px; font-weight: 600; cursor: pointer; background: var(--color-accent); color: #fff; }
+  .btn.ghost { background: var(--color-surface); color: var(--color-text); }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn.small { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+  .btn:hover { opacity: .88; }
+  form.inline { display: inline; }
+  details > summary { cursor: pointer; list-style: none; font-weight: 700; font-size: 17px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::after { content: " ▾"; color: var(--color-sub); font-size: 13px; }
+  details[open] > summary { margin-bottom: 14px; }
+  .empty { text-align: center; color: var(--color-sub); padding: 24px; }
+  .toggle { display: inline-flex; background: var(--color-bg); border-radius: 10px; padding: 3px; gap: 2px; }
+  .toggle button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; color: var(--color-sub); cursor: pointer; font-size: 13px; }
+  .toggle button.on { background: var(--color-accent); color: #fff; }
+  time { white-space: nowrap; }
+  .trash tr td { color: var(--color-sub); }
+  .help { color: var(--color-sub); font-size: 12px; font-weight: 400; }
+</style>
+</head>
+<body>
+<!-- 시각 칸: 기본은 「26년 12월 26일 14:30」, 위 토글로 「3일 전」 -->
+<th:block th:if="${false}"><th:block th:fragment="t(w)"><time th:if="${w}" th:datetime="${w.iso}" th:title="${w.text}" th:text="${w.text}"></time><span th:unless="${w}" class="sub">-</span></th:block></th:block>
+
+<div class="wrap">
+
+<header>
+  <h1>마일로 관리자</h1>
+  <div class="toggle" role="group" aria-label="시각 보기 방식">
+    <button type="button" data-mode="date">날짜로 보기</button>
+    <button type="button" data-mode="relative">며칠 전으로 보기</button>
+  </div>
+</header>
+
+<div class="notice ok" th:if="${message}" th:text="${message}"></div>
+<div class="notice warn" th:if="${manageUrl}">
+  새 관리 링크입니다. 주인에게 이 주소를 전달해 주세요. 이 화면을 벗어나면 다시 볼 수 없고, 예전 링크는 이제 쓸 수 없습니다.
+  <code th:text="${manageUrl}"></code>
+  <button type="button" class="btn small ghost" style="margin-top:8px" th:data-copy="${manageUrl}">주소 복사</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><span class="sub">전체 마일섬</span><b th:text="${summary.maps}">0</b></div>
+  <div class="stat"><span class="sub">마일섬 만든 사용자</span><b th:text="${summary.owners}">0</b></div>
+</div>
+
+<details class="card">
+  <summary>마일섬 만든 사용자</summary>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>사용자 번호</th><th>처음 들어온 날</th><th class="num">만든 마일섬</th><th>마일섬 이름</th><th class="num">받은 편지</th></tr></thead>
+      <tbody>
+        <tr th:each="o : ${owners}">
+          <td class="mono" th:text="${o.userId}"></td>
+          <td th:insert="~{::t(${o.joinedAt})}"></td>
+          <td class="num" th:text="${o.maps} + '개'"></td>
+          <td class="wrap-text" th:text="${o.mapNames}"></td>
+          <td class="num" th:text="${o.sealedLetters} + '통'"></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(owners)}"><td colspan="5" class="empty">아직 마일섬을 만든 사용자가 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</details>
+
+<section class="card">
+  <div class="card-head">
+    <h2>마일섬 찾기</h2>
+    <form class="row" method="get" th:action="@{/api/admin}">
+      <input name="q" th:value="${q}" placeholder="마일섬 이름이나 공유 링크를 붙여 넣으세요" size="36">
+      <button class="btn">검색</button>
+    </form>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>마일섬</th><th>주인 번호</th><th class="num">받은 편지</th><th class="num">쓰는 중</th><th class="num">휴지통</th>
+        <th title="한 사람(같은 브라우저)이 2통 이상 보낸 경우">여러 통 보낸 사람</th><th>열리는 날</th><th>만든 날</th><th>공유 링크</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="m : ${maps}" th:classappend="${m.publicId == selected} ? 'selected'">
+          <td><b th:text="${m.name}"></b> <span class="pill" th:text="${m.kind == 'PERSONAL'} ? '개인' : '장소'"></span></td>
+          <td class="mono" th:text="${m.ownerId}"></td>
+          <td class="num" th:text="${m.sealed} + '통'"></td>
+          <td class="num" th:text="${m.drafts} + '통'"></td>
+          <td class="num" th:text="${m.trashed} + '통'"></td>
+          <td><span th:if="${m.duplicateSenders > 0}" class="pill danger" th:text="${m.duplicateSenders} + '명'"></span><span th:unless="${m.duplicateSenders > 0}" class="sub">없음</span></td>
+          <td th:insert="~{::t(${m.opensAt})}"></td>
+          <td th:insert="~{::t(${m.createdAt})}"></td>
+          <td>
+            <a class="link" th:href="${m.shareUrl}" target="_blank" rel="noopener">열기</a>
+            · <a class="link" href="#" th:data-copy="${m.shareUrl}">복사</a>
+          </td>
+          <td><a class="btn small ghost" style="display:inline-flex;align-items:center;text-decoration:none"
+                 th:href="@{/api/admin(q=${q},map=${m.publicId})}">편지 관리</a></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(maps)}"><td colspan="10" class="empty">찾는 마일섬이 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" th:if="${selected}">
+  <div class="card-head">
+    <div>
+      <h2>편지 관리</h2>
+      <span class="sub">마일섬 ID <span class="mono" th:text="${selected}"></span></span>
+    </div>
+    <div class="row">
+      <form class="row" method="post" th:action="@{/api/admin/maps/{id}/letters/delete-by-nickname(id=${selected})}"
+            onsubmit="return confirm('이 마일섬에서 이 닉네임으로 보낸 편지를 모두 휴지통으로 옮길까요? 휴지통에서 되돌릴 수 있습니다.')">
+        <input name="nickname" placeholder="지울 닉네임(정확히)" required maxlength="10">
+        <button class="btn danger">닉네임으로 지우기</button>
+      </form>
+      <form class="inline" method="post" th:action="@{/api/admin/maps/{id}/manage-link(id=${selected})}"
+            onsubmit="return confirm('관리 링크를 새로 만들까요? 예전 링크는 바로 못 쓰게 됩니다.')">
+        <button class="btn ghost">관리 링크 새로 만들기</button>
+      </form>
+    </div>
+  </div>
+  <p class="sub" style="margin-bottom:10px">지운 편지는 휴지통으로 가고 지도와 편지 수에서 바로 빠집니다. 빨간 줄은 한 사람(같은 브라우저)이 이 마일섬에 2통 이상 보낸 편지입니다.</p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>편지 번호</th><th>보낸 사람 번호</th><th>닉네임</th><th>상태</th><th class="num">이 사람이 보낸 편지</th><th>보낸 날</th><th>쓰기 시작한 날</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="l : ${letters}" th:classappend="${l.sentBySameSender > 1} ? 'dup'">
+          <td class="mono" th:text="${l.letterId}"></td>
+          <td class="mono" th:text="${l.senderId}"></td>
+          <td><b th:text="${l.nickname}"></b></td>
+          <td><span class="pill" th:classappend="${l.status == 'SEALED'} ? 'sealed'" th:text="${l.status == 'SEALED'} ? '보냄' : '쓰는 중'"></span></td>
+          <td class="num" th:text="${l.sentBySameSender} + '통'"></td>
+          <td th:insert="~{::t(${l.sealedAt})}"></td>
+          <td th:insert="~{::t(${l.createdAt})}"></td>
+          <td>
+            <form class="inline" method="post"
+                  th:action="@{/api/admin/maps/{id}/letters/{lid}/delete(id=${selected},lid=${l.letterId})}"
+                  onsubmit="return confirm('이 편지를 휴지통으로 옮길까요? 휴지통에서 되돌릴 수 있습니다.')">
+              <button class="btn small danger">지우기</button>
+            </form>
+          </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(letters)}"><td colspan="8" class="empty">편지가 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 style="margin:24px 0 4px">휴지통 <span class="help" th:text="${#lists.size(trash)} + '통'"></span></h2>
+  <p class="sub" style="margin-bottom:10px">지운 편지는 지우지 않고 여기 보관합니다. 되돌리면 지도에 다시 나옵니다.</p>
+  <div class="table-scroll">
+    <table class="trash">
+      <thead><tr><th>편지 번호</th><th>보낸 사람 번호</th><th>닉네임</th><th>상태</th><th>보낸 날</th><th>지운 날</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="l : ${trash}">
+          <td class="mono" th:text="${l.letterId}"></td>
+          <td class="mono" th:text="${l.senderId}"></td>
+          <td th:text="${l.nickname}"></td>
+          <td th:text="${l.status == 'SEALED'} ? '보냄' : '쓰는 중'"></td>
+          <td th:insert="~{::t(${l.sealedAt})}"></td>
+          <td th:insert="~{::t(${l.deletedAt})}"></td>
+          <td class="row">
+            <form class="inline" method="post" th:action="@{/api/admin/maps/{id}/letters/{lid}/restore(id=${selected},lid=${l.letterId})}">
+              <button class="btn small">되돌리기</button>
+            </form>
+          </td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(trash)}"><td colspan="7" class="empty">휴지통이 비어 있습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<script th:inline="none">
+  // 시각 보기 방식(날짜 / 며칠 전). 고른 값은 이 브라우저에 기억한다.
+  const rtf = new Intl.RelativeTimeFormat('ko', { numeric: 'auto' });
+  const UNITS = [['year', 31536e6], ['month', 2592e6], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]];
+  function relative(iso) {
+    const diff = new Date(iso) - Date.now();
+    for (const [unit, ms] of UNITS) if (Math.abs(diff) >= ms) return rtf.format(Math.round(diff / ms), unit);
+    return '방금';
+  }
+  function apply(mode) {
+    localStorage.setItem('adminTimeMode', mode);
+    document.querySelectorAll('.toggle button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    document.querySelectorAll('time[datetime]').forEach(t => {
+      t.textContent = mode === 'relative' ? relative(t.dateTime) : t.title;
+    });
+  }
+  document.querySelectorAll('.toggle button').forEach(b => b.addEventListener('click', () => apply(b.dataset.mode)));
+  apply(localStorage.getItem('adminTimeMode') || 'date');
+
+  document.querySelectorAll('[data-copy]').forEach(el => el.addEventListener('click', e => {
+    e.preventDefault();
+    navigator.clipboard.writeText(el.dataset.copy).then(() => { const t = el.textContent; el.textContent = '복사됨'; setTimeout(() => el.textContent = t, 1200); });
+  }));
+</script>
+</body>
+</html>

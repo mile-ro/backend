@@ -22,10 +22,12 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "letters")
+@SQLRestriction("deleted = false") // 지운 편지는 findById·JPQL 어디서도 안 보인다(편집·열람·지도 모두 404/제외)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Letter {
@@ -92,6 +94,10 @@ public class Letter {
     /** 주인이 숨긴 시각. 값이 있으면 지도와 편지 수에서 빠진다. */
     @Column(name = "hidden_at")
     private Instant hiddenAt;
+
+    /** 관리자가 지운 편지(soft delete). 위 @SQLRestriction이 JPA 조회에서 빼고, 관리자 화면(JDBC)에서만 보고 되돌린다. */
+    @Column(nullable = false)
+    private boolean deleted;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

@@ -346,6 +346,19 @@ class LetterServiceDbTest {
     }
 
     @Test
+    void 관리자가_지운_초안은_다시_주지_않고_새_초안을_만든다() {
+        LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
+        jdbc.update("UPDATE letters SET deleted = true WHERE letter_id = ?", first.letterId());
+
+        LetterService.Draft second = service.createDraft(friend, mapId, null, null, null);
+
+        assertThat(second.created()).isTrue();
+        assertThat(second.letterId()).isNotEqualTo(first.letterId());
+        assertThatThrownBy(() -> service.rerollNickname(friend, first.letterId())) // 지운 편지는 편집도 404
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
     void 봉인한_뒤에는_같은_마일맵에_새_초안을_쓸_수_있다() {
         LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
         jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
