@@ -359,14 +359,12 @@ class LetterServiceDbTest {
     }
 
     @Test
-    void 봉인한_뒤에는_같은_마일맵에_새_초안을_쓸_수_있다() {
+    void 봉인한_뒤에는_같은_마일맵에_새_편지를_쓸_수_없다() {
         LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
         jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
 
-        LetterService.Draft second = service.createDraft(friend, mapId, null, null, null);
-
-        assertThat(second.created()).isTrue();
-        assertThat(second.letterId()).isNotEqualTo(first.letterId());
+        assertThatThrownBy(() -> service.createDraft(friend, mapId, null, null, null))
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(LetterErrorCode.ALREADY_WROTE);
     }
 
     @Test

@@ -91,6 +91,10 @@ public class LetterService {
             Letter l = existing.get();
             return new Draft(l.getId(), l.getSenderNickname(), false);
         }
+        // 같은 세션(사용자)이 한 마일맵에 여러 통 보내지 못하게 한다. 초안은 하나뿐(V6 인덱스)이라 봉인된 편지만 보면 된다
+        if (letters.existsBySenderIdAndMileMapIdAndStatus(userId, map.getId(), LetterStatus.SEALED)) {
+            throw new LetterException(ALREADY_WROTE);
+        }
 
         Letter letter = letters.saveAndFlush(Letter.createMailbox(
                 users.getReferenceById(userId), nickname(map, null), map,
