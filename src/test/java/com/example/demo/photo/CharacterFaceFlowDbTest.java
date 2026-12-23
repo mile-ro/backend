@@ -225,6 +225,20 @@ class CharacterFaceFlowDbTest {
     }
 
     @Test
+    void 관리자가_지운_편지의_만료된_업로드도_정리한다() throws IOException {
+        byte[] image = png(200, 164, 0xffff0000);
+        String unused = issue(letterId, "writer", image.length);
+        objects.put(unused, image);
+        jdbc.update("UPDATE letters SET deleted = true WHERE letter_id = ?", letterId);
+
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(24)));
+        faces.cleanExpired();
+
+        assertThat(objects).doesNotContainKey(unused);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM character_face_uploads WHERE upload_key = ?", Long.class, unused)).isZero();
+    }
+
+    @Test
     void 봉인_이후_편집은_거절하고_수신자는_도착_후_얼굴을_읽는다() throws IOException {
         byte[] image = png(200, 164, 0xffff0000);
         String key = issue(letterId, "writer", image.length);

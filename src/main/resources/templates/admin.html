@@ -95,30 +95,37 @@
   <div class="stat"><span class="sub">마일섬 만든 사용자</span><b th:text="${summary.owners}">0</b></div>
 </div>
 
-<details class="card">
+<details class="card" th:open="${ownersOpen}">
   <summary>마일섬 만든 사용자</summary>
   <div class="table-scroll">
     <table>
       <thead><tr><th>사용자 번호</th><th>처음 들어온 날</th><th class="num">만든 마일섬</th><th>마일섬 이름</th><th class="num">받은 편지</th></tr></thead>
       <tbody>
-        <tr th:each="o : ${owners}">
+        <tr th:each="o : ${owners.rows}">
           <td class="mono" th:text="${o.userId}"></td>
           <td th:insert="~{::t(${o.joinedAt})}"></td>
           <td class="num" th:text="${o.maps} + '개'"></td>
           <td class="wrap-text" th:text="${o.mapNames}"></td>
           <td class="num" th:text="${o.sealedLetters} + '통'"></td>
         </tr>
-        <tr th:if="${#lists.isEmpty(owners)}"><td colspan="5" class="empty">아직 마일섬을 만든 사용자가 없습니다.</td></tr>
+        <tr th:if="${#lists.isEmpty(owners.rows)}"><td colspan="5" class="empty">아직 마일섬을 만든 사용자가 없습니다.</td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="row" style="justify-content:center;align-items:center;margin-top:12px" th:if="${owners.pages > 1}">
+    <a th:if="${owners.hasPrev()}" class="btn small ghost" style="display:inline-flex;align-items:center;text-decoration:none"
+       th:href="@{/api/admin(q=${q},map=${selected},ownersPage=${owners.page - 1})}">이전</a>
+    <span class="sub" th:text="${owners.page + 1} + ' / ' + ${owners.pages} + '쪽'"></span>
+    <a th:if="${owners.hasNext()}" class="btn small ghost" style="display:inline-flex;align-items:center;text-decoration:none"
+       th:href="@{/api/admin(q=${q},map=${selected},ownersPage=${owners.page + 1})}">다음</a>
   </div>
 </details>
 
 <section class="card">
   <div class="card-head">
-    <h2>마일섬 찾기</h2>
+    <h2>찾기</h2>
     <form class="row" method="get" th:action="@{/api/admin}">
-      <input name="q" th:value="${q}" placeholder="마일섬 이름이나 공유 링크를 붙여 넣으세요" size="36">
+      <input name="q" th:value="${q}" placeholder="마일섬 이름 · 공유 링크 · 닉네임 · 사용자 번호" size="40">
       <button class="btn">검색</button>
     </form>
   </div>
@@ -144,6 +151,34 @@
                  th:href="@{/api/admin(q=${q},map=${m.publicId})}">편지 관리</a></td>
         </tr>
         <tr th:if="${#lists.isEmpty(maps)}"><td colspan="10" class="empty">찾는 마일섬이 없습니다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" th:if="${q != null and !#strings.isEmpty(q)}">
+  <div class="card-head">
+    <h2>닉네임 · 사용자로 찾은 편지 <span class="help" th:text="${#lists.size(found)} + '통 (최근 100통까지)'"></span></h2>
+  </div>
+  <p class="sub" style="margin-bottom:10px">「내 편지 지워 주세요」 문의라면 닉네임으로 찾은 뒤 「편지 관리」에서 지우세요. 보낸 사람 번호가 같으면 같은 사람(같은 브라우저)입니다.</p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>편지 번호</th><th>보낸 사람 번호</th><th>닉네임</th><th>마일섬</th><th>상태</th><th>보낸 날</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="f : ${found}">
+          <td class="mono" th:text="${f.letterId}"></td>
+          <td class="mono"><a class="link" th:href="@{/api/admin(q=${f.senderId})}" th:text="${f.senderId}" title="이 사람이 쓴 편지 모두 보기"></a></td>
+          <td><b th:text="${f.nickname}"></b></td>
+          <td th:text="${f.mapName}"></td>
+          <td>
+            <span th:if="${f.deleted}" class="pill danger">휴지통</span>
+            <span th:unless="${f.deleted}" class="pill" th:classappend="${f.status == 'SEALED'} ? 'sealed'" th:text="${f.status == 'SEALED'} ? '보냄' : '쓰는 중'"></span>
+          </td>
+          <td th:insert="~{::t(${f.sealedAt})}"></td>
+          <td><a class="btn small ghost" style="display:inline-flex;align-items:center;text-decoration:none"
+                 th:href="@{/api/admin(q=${q},map=${f.mapId})}">편지 관리</a></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(found)}"><td colspan="7" class="empty">이 닉네임 · 사용자 번호로 쓴 편지가 없습니다.</td></tr>
       </tbody>
     </table>
   </div>

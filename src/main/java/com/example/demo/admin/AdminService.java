@@ -1,6 +1,7 @@
 package com.example.demo.admin;
 
 import com.example.demo.global.token.OpaqueTokens;
+import com.example.demo.letter.repository.LetterRepository;
 import com.example.demo.milemap.domain.MileMap;
 import com.example.demo.milemap.repository.MileMapRepository;
 import java.sql.Timestamp;
@@ -21,19 +22,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AdminService {
 
     private static final int PAGE = 100;
+    static final int OWNERS_PAGE = 100;
 
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final MileMapRepository mileMaps;
+    private final LetterRepository letters;
     private final String shareUrlPrefix;
     private final String manageUrlPrefix;
 
     public AdminService(NamedParameterJdbcTemplate jdbc, TransactionTemplate tx, MileMapRepository mileMaps,
+                        LetterRepository letters,
                         @Value("${app.share-link.url-prefix}") String shareUrlPrefix,
                         @Value("${app.manage-link.url-prefix}") String manageUrlPrefix) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.mileMaps = mileMaps;
+        this.letters = letters;
         this.shareUrlPrefix = shareUrlPrefix;
         this.manageUrlPrefix = manageUrlPrefix;
     }
@@ -56,9 +61,16 @@ public class AdminService {
                 new MapSqlParameterSource(), (rs, i) -> new Summary(rs.getLong("maps"), rs.getLong("owners")));
     }
 
-    /** 마일맵을 만든 사용자 전부(최근 가입 순). 받은 편지는 봉인됐고 지우지 않은 것만 센다. */
-    public List<OwnerRow> owners() { // ponytail: 상한 1000명. 넘으면 페이지 나누기
-        return jdbc.query("""
+    public record OwnerPage(List<OwnerRow> rows, int page, int pages) {
+        public boolean hasPrev() { return page > 0; }
+        public boolean hasNext() { return page + 1 < pages; }
+    }
+
+    /** 마일맵을 만든 사용자(최근 가입 순)를 OWNERS_PAGE명씩. page는 0부터, 범위를 벗어나면 끝 쪽으로 맞춘다. 받은 편지는 봉인됐고 지우지 않은 것만 센다. */
+    public OwnerPage owners(int page, long totalOwners) {
+        int pages = (int) Math.max(1, (totalOwners + OWNERS_PAGE - 1) / OWNERS_PAGE);
+        int p = Math.clamp(page, 0, pages - 1);
+        List<OwnerRow> rows = jdbc.query("""
                 SELECT u.user_id, u.created_at, count(DISTINCT m.map_id) AS maps,
                        string_agg(DISTINCT m.name, ', ') AS names,
                        count(l.letter_id) FILTER (WHERE l.status = 'SEALED' AND NOT l.deleted) AS sealed
@@ -66,16 +78,19 @@ public class AdminService {
                 LEFT JOIN letters l ON l.map_id = m.map_id
                 GROUP BY u.user_id
                 ORDER BY u.created_at DESC, u.user_id DESC
-                LIMIT 1000
-                """, new MapSqlParameterSource(), (rs, i) -> new OwnerRow(rs.getLong("user_id"),
-                when(rs.getTimestamp("created_at")), rs.getLong("maps"), rs.getString("names"), rs.getLong("sealed")));
+                LIMIT :limit OFFSET :offset
+                """, new MapSqlParameterSource("limit", OWNERS_PAGE).addValue("offset", (long) p * OWNERS_PAGE),
+                (rs, i) -> new OwnerRow(rs.getLong("user_id"), when(rs.getTimestamp("created_at")), rs.getLong("maps"),
+                        rs.getString("names"), rs.getLong("sealed")));
+        return new OwnerPage(rows, p, pages);
     }
 
-    /** 이름 일부, 마일맵 ID(UUID), 공유 링크 전체 중 하나로 찾는다. 빈 검색어면 최근 마일맵. */
+    /** 이름 일부, 마일맵 ID(UUID), 공유 링크 전체, 주인 번호 중 하나로 찾는다. 빈 검색어면 최근 마일맵. */
     public List<MapRow> searchMaps(String q) {
         String query = q == null ? "" : q.strip();
         if (query.startsWith(shareUrlPrefix)) query = query.substring(shareUrlPrefix.length());
-        var p = new MapSqlParameterSource("q", query).addValue("like", "%" + query + "%").addValue("limit", PAGE);
+        var p = new MapSqlParameterSource("q", query).addValue("like", "%" + escapeLike(query) + "%").addValue("limit", PAGE)
+                .addValue("num", query.matches("\\d{1,18}") ? Long.parseLong(query) : null);
         return jdbc.query("""
                 SELECT m.public_id, m.name, m.kind, m.owner_user_id, m.opens_at, m.created_at,
                        count(l.letter_id) FILTER (WHERE l.status = 'SEALED' AND NOT l.deleted) AS sealed,
@@ -85,7 +100,8 @@ public class AdminService {
                                WHERE d.map_id = m.map_id AND d.status = 'SEALED' AND NOT d.deleted
                                GROUP BY d.sender_id HAVING count(*) > 1) x) AS dup
                 FROM maps m LEFT JOIN letters l ON l.map_id = m.map_id
-                WHERE :q = '' OR m.public_id::text = :q OR m.name ILIKE :like
+                WHERE :q = '' OR m.public_id::text = :q OR m.name ILIKE :like ESCAPE '\\'
+                   OR m.owner_user_id = CAST(:num AS bigint)
                 GROUP BY m.map_id
                 ORDER BY m.created_at DESC
                 LIMIT :limit
@@ -95,6 +111,35 @@ public class AdminService {
                     when(rs.getTimestamp("opens_at")), when(rs.getTimestamp("created_at")),
                     rs.getLong("sealed"), rs.getLong("drafts"), rs.getLong("trashed"), rs.getLong("dup"), shareUrlPrefix + id);
         });
+    }
+
+    public record FoundLetter(long letterId, long senderId, String nickname, String status, boolean deleted,
+                              String mapName, UUID mapId, When sealedAt) {}
+
+    /**
+     * 닉네임(일부) 또는 사용자 번호로 모든 마일섬의 편지를 찾는다. 「내 편지 지워 주세요」 문의에서 그 사람이 어디에 썼는지 찾는 용도.
+     * 지운 편지도 함께 보여 준다(되돌리기용). 최근 순 100통.
+     */
+    public List<FoundLetter> searchLetters(String q) {
+        String query = q == null ? "" : q.strip();
+        if (query.isEmpty()) return List.of();
+        var p = new MapSqlParameterSource("like", "%" + escapeLike(query) + "%")
+                .addValue("num", query.matches("\\d{1,18}") ? Long.parseLong(query) : null).addValue("limit", PAGE);
+        return jdbc.query("""
+                SELECT l.letter_id, l.sender_id, l.sender_nickname, l.status, l.deleted, l.sealed_at, m.name, m.public_id
+                FROM letters l JOIN maps m ON m.map_id = l.map_id
+                WHERE l.sender_nickname ILIKE :like ESCAPE '\\' OR l.sender_id = CAST(:num AS bigint)
+                -- 숫자로 찾으면 그 번호 사용자의 편지를 먼저: 닉네임에 숫자가 든 다른 편지에 밀려 100통 밖으로 빠지지 않게
+                ORDER BY l.sender_id = CAST(:num AS bigint) IS TRUE DESC, l.letter_id DESC
+                LIMIT :limit
+                """, p, (rs, i) -> new FoundLetter(rs.getLong("letter_id"), rs.getLong("sender_id"),
+                rs.getString("sender_nickname"), rs.getString("status"), rs.getBoolean("deleted"), rs.getString("name"),
+                rs.getObject("public_id", UUID.class), when(rs.getTimestamp("sealed_at"))));
+    }
+
+    /** ILIKE에서 %·_를 글자 그대로 찾게 한다. */
+    private static String escapeLike(String s) {
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /** 한 마일맵의 편지 전부(휴지통 포함). 본문(암호문)은 보지 않는다. 같은 사람이 보낸(지우지 않은) 편지 수를 같이 준다. */
@@ -130,16 +175,27 @@ public class AdminService {
         return n;
     }
 
-    /** 휴지통에서 되돌린다. 지도·편지 수에 다시 나온다. */
+    /**
+     * 휴지통에서 되돌린다. 지도·편지 수에 다시 나온다.
+     * 되돌리면 같은 사람·마일맵에 같은 상태 편지가 둘이 되는 경우는 되돌리지 않는다: 보낸 편지는 「한 사람 한 통」,
+     * 초안은 「마일맵당 초안 하나」(고유 인덱스). 판정은 봉인과 같은 잠금(lockOneLetter) 안에서 해서 동시 요청에도 지켜진다.
+     */
     public int restore(UUID publicId, long letterId) {
-        int n = jdbc.update("""
-                UPDATE letters l SET deleted = false, deleted_at = NULL
-                FROM maps m
-                WHERE m.map_id = l.map_id AND m.public_id = :id AND l.letter_id = :lid AND l.deleted
-                  -- 쓰는 중인 초안은 마일맵당 하나라서, 그 사이 새 초안을 만들었으면 되돌리지 않는다(고유 인덱스 위반 방지)
-                  AND NOT (l.status = 'DRAFT' AND EXISTS (SELECT 1 FROM letters o WHERE o.sender_id = l.sender_id
-                           AND o.map_id = l.map_id AND o.status = 'DRAFT' AND NOT o.deleted))
-                """, new MapSqlParameterSource("id", publicId).addValue("lid", letterId));
+        var p = new MapSqlParameterSource("id", publicId).addValue("lid", letterId);
+        Integer n = tx.execute(s -> {
+            var owner = jdbc.query("""
+                    SELECT l.sender_id, l.map_id FROM letters l JOIN maps m ON m.map_id = l.map_id
+                    WHERE m.public_id = :id AND l.letter_id = :lid AND l.deleted
+                    """, p, (rs, i) -> new long[] {rs.getLong("sender_id"), rs.getLong("map_id")});
+            if (owner.isEmpty()) return 0;
+            letters.lockOneLetter(owner.get(0)[0], owner.get(0)[1]);
+            return jdbc.update("""
+                    UPDATE letters l SET deleted = false, deleted_at = NULL
+                    WHERE l.letter_id = :lid AND l.deleted
+                      AND NOT EXISTS (SELECT 1 FROM letters o WHERE o.sender_id = l.sender_id AND o.map_id = l.map_id
+                                      AND o.status = l.status AND NOT o.deleted)
+                    """, p);
+        });
         log.info("관리자 편지 복구 milemapId={} letterId={} count={}", publicId, letterId, n);
         return n;
     }

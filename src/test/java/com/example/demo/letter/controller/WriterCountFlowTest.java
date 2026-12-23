@@ -53,7 +53,7 @@ class WriterCountFlowTest {
     }
 
     @Test
-    void 쿠키_없이_봉인한_사람만_중복_없이_센다() {
+    void 쿠키_없이_봉인한_사람만_중복_없이_세고_관리자가_지운_편지는_뺀다() {
         MileMap map = mileMaps.save(MileMap.create(user(), MileMapKind.PERSONAL, "혜지", "11440",
                 "a".repeat(64), NOW.plusSeconds(86_400), NOW));
         User twice = user();
@@ -62,6 +62,8 @@ class WriterCountFlowTest {
         Letter hidden = write(user(), map, true);
         jdbc.update("UPDATE letters SET hidden_at = now() WHERE letter_id = ?", hidden.getId());
         write(user(), map, false); // 초안만 쓴 사람
+        Letter removed = write(user(), map, true); // 관리자가 휴지통으로 옮긴 편지만 쓴 사람
+        jdbc.update("UPDATE letters SET deleted = true WHERE letter_id = ?", removed.getId());
 
         assertThat(mvc.get().uri("/api/stats/writers").exchange())
                 .hasStatus(200).bodyJson().isStrictlyEqualTo("{\"count\":2}");

@@ -13,20 +13,26 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** 관리자 화면(Thymeleaf). 인증은 AdminAuthFilter. */
+/** 관리자 화면(Thymeleaf). 인증은 AdminAuthInterceptor. */
 @Controller
-@RequestMapping(AdminAuthFilter.PREFIX)
+@RequestMapping(AdminController.PREFIX)
 @RequiredArgsConstructor
 public class AdminController {
+
+    static final String PREFIX = "/api/admin";
 
     private final AdminService admin;
 
     @GetMapping
-    public String home(@RequestParam(required = false) String q, @RequestParam(required = false) UUID map, Model model) {
+    public String home(@RequestParam(required = false) String q, @RequestParam(required = false) UUID map,
+                       @RequestParam(required = false) Integer ownersPage, Model model) {
         model.addAttribute("q", q);
         model.addAttribute("maps", admin.searchMaps(q));
-        model.addAttribute("summary", admin.summary());
-        model.addAttribute("owners", admin.owners());
+        model.addAttribute("found", admin.searchLetters(q));
+        var summary = admin.summary();
+        model.addAttribute("summary", summary);
+        model.addAttribute("owners", admin.owners(ownersPage == null ? 0 : ownersPage, summary.owners()));
+        model.addAttribute("ownersOpen", ownersPage != null); // 쪽을 넘기면 목록을 펼친 채로 보여 준다
         if (map != null) {
             List<LetterRow> all = admin.letters(map);
             model.addAttribute("selected", map);
@@ -56,7 +62,7 @@ public class AdminController {
     @PostMapping("/maps/{map}/letters/{letterId}/restore")
     public String restore(@PathVariable UUID map, @PathVariable long letterId, RedirectAttributes ra) {
         int n = admin.restore(map, letterId);
-        ra.addFlashAttribute("message", n == 1 ? "편지 " + letterId + "번을 되돌렸습니다." : "편지 " + letterId + "번은 되돌릴 수 없습니다(휴지통에 없거나, 그 사람이 새로 쓰는 중인 편지가 있습니다).");
+        ra.addFlashAttribute("message", n == 1 ? "편지 " + letterId + "번을 되돌렸습니다." : "편지 " + letterId + "번은 되돌릴 수 없습니다. 휴지통에 없거나, 그 사람이 지운 뒤 이 마일섬에 새로 쓴 편지가 있습니다(한 사람 한 통).");
         return back(map, ra);
     }
 
@@ -68,6 +74,6 @@ public class AdminController {
 
     private static String back(UUID map, RedirectAttributes ra) {
         ra.addAttribute("map", map);
-        return "redirect:" + AdminAuthFilter.PREFIX;
+        return "redirect:" + PREFIX;
     }
 }

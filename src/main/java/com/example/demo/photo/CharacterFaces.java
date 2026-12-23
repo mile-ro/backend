@@ -85,7 +85,7 @@ public class CharacterFaces {
     }
 
     private void clean(CharacterFaceUploadRepository.CleanupCandidate candidate, Instant now) {
-        Letter letter = letters.findByIdForUpdate(candidate.getLetterId()).orElse(null);
+        Letter letter = letters.findByIdIncludingDeletedForUpdate(candidate.getLetterId()).orElse(null); // 휴지통 편지의 임시 파일도 정리한다
         if (letter == null) return;
         CharacterFaceUpload upload = uploads.findById(candidate.getUploadKey()).orElse(null);
         if (upload == null) return;
