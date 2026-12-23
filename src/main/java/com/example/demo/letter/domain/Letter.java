@@ -95,8 +95,12 @@ public class Letter {
     @Column(name = "hidden_at")
     private Instant hiddenAt;
 
-    /** 관리자가 지운 편지(soft delete). 위 @SQLRestriction이 JPA 조회에서 빼고, 관리자 화면(JDBC)에서만 보고 되돌린다. */
-    @Column(nullable = false)
+    /**
+     * 관리자가 지운 편지(soft delete). 위 @SQLRestriction이 JPA 조회에서 빼고, 관리자 화면(JDBC)에서만 바꾸고 되돌린다.
+     * 엔티티 저장에서는 빼 둔다(insertable·updatable = false, 새 편지는 DB 기본값 false). Letter는 모든 칸을 다시 쓰는 UPDATE라,
+     * 편지를 읽은 뒤 관리자가 지우고 그다음 열기(markFirstOpened) 같은 저장이 커밋되면 옛 값 false로 삭제를 되돌려 버린다.
+     */
+    @Column(nullable = false, insertable = false, updatable = false)
     private boolean deleted;
 
     @Column(name = "created_at", nullable = false)

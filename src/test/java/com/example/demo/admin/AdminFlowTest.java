@@ -274,6 +274,25 @@ class AdminFlowTest {
         }
     }
 
+    @Test
+    void 편지를_읽은_뒤_관리자가_지워도_그_편지의_저장이_삭제를_되돌리지_않는다() {
+        MileMap m = map(users.save(User.create(null, null, NOW)), "a".repeat(64));
+        Letter l = sealed(m, "산타");
+        TransactionTemplate requiresNew = new TransactionTemplate(txManager);
+        requiresNew.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+
+        // 받는 사람이 처음 여는 요청(LetterOpenService.open)과 같은 순서: 읽기 → (관리자 삭제 커밋) → 열린 시각 저장
+        new TransactionTemplate(txManager).executeWithoutResult(s -> {
+            Letter opening = letters.findById(l.getId()).orElseThrow(); // deleted = false로 읽힘
+            requiresNew.executeWithoutResult(t -> admin.trash(m.getPublicId(), l.getId(), null));
+            opening.markFirstOpened(NOW);
+        });
+
+        assertThat(jdbc.queryForObject("SELECT first_opened_at IS NOT NULL FROM letters WHERE letter_id = ?", Boolean.class, l.getId()))
+                .as("열기 저장은 실제로 일어났다").isTrue();
+        assertThat(deleted(l)).as("그래도 삭제는 그대로").isTrue();
+    }
+
     /** 다른 세션이 advisory lock을 기다리는 중인지 DB에서 확인한다(시간 대기 대신 실제 경합을 본다). */
     private void awaitAdvisoryLockWaiter() throws InterruptedException {
         for (int i = 0; i < 100; i++) {
