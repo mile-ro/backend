@@ -26,9 +26,23 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import javax.sql.DataSource;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +104,12 @@ class CharacterFaceFlowDbTest {
     @MockitoBean Clock clock;
     @MockitoBean S3Client s3;
     @MockitoBean LetterDataCipher cipher;
+    @Autowired DataSource dataSource;
+
+    /** S3 GET/PUT이 일어나는 순간 실행할 훅. 인자는 "GET" 또는 "PUT". */
+    private volatile Consumer<String> onS3 = phase -> { };
+    private final AtomicInteger s3Calls = new AtomicInteger();
+    private ExecutorService executor;
 
     private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
     private Long letterId;
@@ -113,8 +133,13 @@ class CharacterFaceFlowDbTest {
         when(cipher.encrypt(anyString())).thenReturn("{\"v\":1,\"ct\":\"test\"}");
         when(cipher.decrypt(anyString())).thenReturn("{\"content\":\"편지 본문\"}");
 
+        onS3 = phase -> { };
+        s3Calls.set(0);
+        executor = Executors.newCachedThreadPool();
         when(s3.getObject(any(GetObjectRequest.class))).thenAnswer(call -> {
             GetObjectRequest request = call.getArgument(0);
+            s3Calls.incrementAndGet();
+            onS3.accept("GET");
             byte[] bytes = objects.get(request.key());
             if (bytes == null) throw NoSuchKeyException.builder().statusCode(404).build();
             var response = GetObjectResponse.builder().contentType("image/png").contentLength((long) bytes.length).build();
@@ -123,9 +148,12 @@ class CharacterFaceFlowDbTest {
         when(s3.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenAnswer(call -> {
             PutObjectRequest request = call.getArgument(0);
             RequestBody body = call.getArgument(1);
+            s3Calls.incrementAndGet();
+            onS3.accept("PUT");
             try (var input = body.contentStreamProvider().newStream()) {
                 objects.put(request.key(), input.readAllBytes());
             }
+            onS3.accept("PUT_DONE");
             return PutObjectResponse.builder().build();
         });
         when(s3.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(call -> {
@@ -137,6 +165,7 @@ class CharacterFaceFlowDbTest {
 
     @AfterEach
     void tearDown() {
+        executor.shutdownNow();
         jdbc.update("DELETE FROM character_face_uploads");
         jdbc.update("DELETE FROM deliveries");
         jdbc.update("DELETE FROM letters");
@@ -245,6 +274,150 @@ class CharacterFaceFlowDbTest {
         assertThat(view("recipient")).hasStatus(200).bodyJson().extractingPath("$.characterFaceUrl").asString().contains(stored);
         assertThat(post("open", "recipient")).hasStatus(200).bodyJson().extractingPath("$.characterFaceUrl")
                 .asString().contains(stored);
+    }
+
+    @Test
+    void 얼굴_S3_처리_중에는_편지_행_락을_잡고_있지_않다() throws IOException {
+        byte[] image = png(200, 164, 0xffff0000);
+        String key = issue(letterId, "writer", image.length);
+        objects.put(key, image);
+        List<String> lockedAt = new CopyOnWriteArrayList<>();
+        onS3 = phase -> {
+            if (letterRowLockedByAnotherConnection()) lockedAt.add(phase);
+        };
+
+        assertThat(attach(key)).hasStatus(204);
+
+        assertThat(s3Calls.get()).as("S3 GET과 PUT이 둘 다 일어나야 이 검사가 의미가 있다").isEqualTo(2);
+        assertThat(lockedAt).as("락을 쥔 채 S3를 부른 단계").isEmpty();
+    }
+
+    @Test
+    void 복사_전에_만료_정리가_돌아도_고아_파일이_남지_않는다() throws IOException {
+        expiryCleanerDuringS3("PUT");
+    }
+
+    @Test
+    void 복사_직후에_만료_정리가_돌아도_깨진_얼굴이_연결되지_않는다() throws IOException {
+        expiryCleanerDuringS3("PUT_DONE");
+    }
+
+    private void expiryCleanerDuringS3(String when) throws IOException {
+        byte[] image = png(200, 164, 0xffff0000);
+        String key = issue(letterId, "writer", image.length);
+        objects.put(key, image);
+        AtomicReference<Instant> now = new AtomicReference<>(NOW);
+        when(clock.instant()).thenAnswer(call -> now.get());
+        AtomicReference<Future<?>> cleaner = new AtomicReference<>();
+        AtomicBoolean fired = new AtomicBoolean();
+        onS3 = phase -> {
+            if (!phase.equals(when) || !fired.compareAndSet(false, true)) return;
+            now.set(NOW.plus(Duration.ofHours(24)));
+            cleaner.set(executor.submit(faces::cleanExpired));
+            waitBriefly(cleaner.get()); // 락이 풀려 있으면 정리가 바로 끝난다. 락을 쥐고 있으면 여기서 기다리다 시간 초과
+        };
+
+        MvcTestResult result = attach(key);
+        await(cleaner.get());
+
+        String linked = letters.findById(letterId).orElseThrow().getCharacterFaceKey();
+        if (linked != null) {
+            assertThat(objects).as("편지가 가리키는 얼굴 파일").containsKey(linked);
+        } else {
+            assertThat(result.getResponse().getStatus()).as("연결되지 않았다면 성공이면 안 된다").isNotEqualTo(204);
+            assertThat(objects.keySet()).as("연결되지 않은 저장본(고아)").noneMatch(k -> k.contains("/character-face-stored/"));
+        }
+    }
+
+    @Test
+    void S3_처리_중_봉인돼도_성공과_연결_여부가_일치한다() throws IOException {
+        assertThat(patch("{\"content\":\"편지 본문\",\"sigunguCode\":\"11110\"}")).hasStatus(204);
+        byte[] image = png(200, 164, 0xffff0000);
+        String key = issue(letterId, "writer", image.length);
+        objects.put(key, image);
+        AtomicReference<Future<MvcTestResult>> sealing = new AtomicReference<>();
+        AtomicBoolean fired = new AtomicBoolean();
+        onS3 = phase -> {
+            if (!phase.equals("PUT") || !fired.compareAndSet(false, true)) return;
+            sealing.set(executor.submit(() -> post("seal", "writer")));
+            waitBriefly(sealing.get());
+        };
+
+        MvcTestResult result = attach(key);
+        MvcTestResult seal = await(sealing.get());
+
+        assertThat(seal).hasStatus(200);
+        String linked = letters.findById(letterId).orElseThrow().getCharacterFaceKey();
+        if (result.getResponse().getStatus() == 204) {
+            assertThat(linked).as("204를 돌려줬다면 편지에 연결되어 있어야 한다").isNotNull();
+            assertThat(objects).containsKey(linked);
+        } else {
+            assertThat(result.getResponse().getStatus()).isEqualTo(409);
+            assertThat(linked).as("409로 거절했다면 연결되면 안 된다").isNull();
+            // 복사본은 업로드 행이 남아 있어 즉시 지우지 않는다. 만료 뒤 정리 작업이 지워야 한다
+            when(clock.instant()).thenReturn(NOW.plus(Duration.ofHours(24)));
+            faces.cleanExpired();
+            assertThat(objects.keySet()).noneMatch(k -> k.contains("/character-face-stored/"));
+        }
+    }
+
+    @Test
+    void 닉네임_검증에_걸리면_S3를_건드리지_않고_아무것도_저장하지_않는다() throws IOException {
+        byte[] image = png(200, 164, 0xffff0000);
+        String key = issue(letterId, "writer", image.length);
+        objects.put(key, image);
+
+        assertThat(patch("{\"senderNickname\":\"\",\"characterFaceKey\":\"" + key + "\"}")).hasStatus(400);
+
+        assertThat(s3Calls.get()).as("S3 호출 수").isZero();
+        assertThat(letters.findById(letterId).orElseThrow().getCharacterFaceKey()).isNull();
+        assertThat(jdbc.queryForObject("SELECT used FROM character_face_uploads WHERE upload_key = ?", Boolean.class, key)).isFalse();
+    }
+
+    @Test
+    void S3_저장이_실패하면_편지와_업로드_행은_그대로다() throws IOException {
+        byte[] image = png(200, 164, 0xffff0000);
+        String key = issue(letterId, "writer", image.length);
+        objects.put(key, image);
+        onS3 = phase -> {
+            if (phase.equals("PUT")) throw new IllegalStateException("S3 장애");
+        };
+
+        MvcTestResult result = attach(key);
+
+        assertThat(result.getUnresolvedException() != null || result.getResponse().getStatus() >= 500).isTrue();
+        assertThat(letters.findById(letterId).orElseThrow().getCharacterFaceKey()).isNull();
+        assertThat(jdbc.queryForObject("SELECT used FROM character_face_uploads WHERE upload_key = ?", Boolean.class, key)).isFalse();
+    }
+
+    /** 다른 DB 연결에서 이 편지 행에 FOR UPDATE NOWAIT를 걸어 본다. 이미 누가 락을 쥐고 있으면(55P03) true. */
+    private boolean letterRowLockedByAnotherConnection() {
+        try (Connection c = dataSource.getConnection(); var ps = c.prepareStatement("SELECT letter_id FROM letters WHERE letter_id = ? FOR UPDATE NOWAIT")) {
+            ps.setLong(1, letterId);
+            ps.execute();
+            return false;
+        } catch (SQLException e) {
+            if ("55P03".equals(e.getSQLState())) return true;
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void waitBriefly(Future<?> future) {
+        try {
+            future.get(1500, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException ignored) {
+            // 락에 막혀 아직 못 끝남. 요청이 끝난 뒤 await로 마저 기다린다
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static <T> T await(Future<T> future) {
+        try {
+            return future.get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static byte[] png(int width, int height, int color) throws IOException {
