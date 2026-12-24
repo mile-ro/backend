@@ -44,6 +44,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 
@@ -80,6 +81,7 @@ class LetterServiceDbTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired com.example.demo.letter.repository.LetterRepository letters;
     @Autowired JsonMapper json;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     @MockitoBean Clock clock;
     @MockitoBean LetterDataCipher cipher;
     @MockitoBean com.example.demo.photo.CharacterFaces characterFaces;
@@ -346,14 +348,25 @@ class LetterServiceDbTest {
     }
 
     @Test
-    void 봉인한_뒤에는_같은_마일맵에_새_초안을_쓸_수_있다() {
+    void 관리자가_지운_초안은_다시_주지_않고_새_초안을_만든다() {
         LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
-        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
+        jdbc.update("UPDATE letters SET deleted = true WHERE letter_id = ?", first.letterId());
 
         LetterService.Draft second = service.createDraft(friend, mapId, null, null, null);
 
         assertThat(second.created()).isTrue();
         assertThat(second.letterId()).isNotEqualTo(first.letterId());
+        assertThatThrownBy(() -> service.rerollNickname(friend, first.letterId())) // 지운 편지는 편집도 404
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(LetterErrorCode.LETTER_NOT_FOUND);
+    }
+
+    @Test
+    void 봉인한_뒤에는_같은_마일맵에_새_편지를_쓸_수_없다() {
+        LetterService.Draft first = service.createDraft(friend, mapId, null, null, null);
+        jdbc.update("UPDATE letters SET status = 'SEALED', sealed_at = now() WHERE letter_id = ?", first.letterId());
+
+        assertThatThrownBy(() -> service.createDraft(friend, mapId, null, null, null))
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(LetterErrorCode.ALREADY_WROTE);
     }
 
     @Test
@@ -392,6 +405,59 @@ class LetterServiceDbTest {
         when(cipher.decrypt(anyString())).thenReturn("{\"content\":\"본문\"}");
         service.saveDraft(friend, id, patch("본문", null, null, "11110"));
         return id;
+    }
+
+    @Test
+    void 규칙_전에_만들어_둔_초안이_있어도_두_번째_편지는_못_보낸다() {
+        Long sealed = fullDraft();
+        service.seal(friend, sealed);
+        // 배포 전에는 봉인 뒤 새 초안을 만들 수 있었다: 「봉인한 편지 + 초안」이 남아 있는 사람
+        Long legacy = jdbc.queryForObject("""
+                INSERT INTO letters (sender_id, sender_nickname, letter_data, departure_sigungu_code, status, type, map_id, created_at, updated_at)
+                SELECT sender_id, '다른이름', letter_data, departure_sigungu_code, 'DRAFT', type, map_id, now(), now()
+                FROM letters WHERE letter_id = ? RETURNING letter_id""", Long.class, sealed);
+
+        assertCode(() -> service.createDraft(friend, mapId, null, null, null), LetterErrorCode.ALREADY_WROTE);
+        assertCode(() -> service.seal(friend, legacy), LetterErrorCode.ALREADY_WROTE);
+        assertThat(column("status", legacy)).isEqualTo("DRAFT");
+    }
+
+    @Test
+    void 관리자가_되돌리는_중에_봉인하면_기다렸다가_ALREADY_WROTE() throws Exception {
+        Long id = fullDraft();
+        Long mapPk = jdbc.queryForObject("SELECT map_id FROM letters WHERE letter_id = ?", Long.class, id);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // 관리자 되돌리기: 같은 잠금을 잡고, 지웠던 봉인 편지를 되살린다(새 봉인 편지 행으로 흉내)
+            Future<?> restoring = pool.submit(() -> new TransactionTemplate(txManager).executeWithoutResult(s -> {
+                letters.lockOneLetter(friend, mapPk);
+                locked.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+                jdbc.update("""
+                        INSERT INTO letters (sender_id, sender_nickname, letter_data, departure_sigungu_code, status, sealed_at, type, map_id, created_at, updated_at)
+                        SELECT sender_id, '되돌림', letter_data, departure_sigungu_code, 'SEALED', now(), type, map_id, now(), now()
+                        FROM letters WHERE letter_id = ?""", id);
+            }));
+            assertThat(locked.await(5, java.util.concurrent.TimeUnit.SECONDS)).as("선행 작업이 잠금을 잡았다").isTrue();
+            Future<?> sealing = pool.submit(() -> service.seal(friend, id));
+            awaitAdvisoryLockWaiter();
+            assertThat(sealing.isDone()).as("봉인은 되돌리기가 끝날 때까지 기다린다").isFalse();
+
+            release.countDown();
+            restoring.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThatThrownBy(() -> sealing.get(5, java.util.concurrent.TimeUnit.SECONDS))
+                    .extracting(e -> ((BusinessException) e.getCause()).getErrorCode()).isEqualTo(LetterErrorCode.ALREADY_WROTE);
+            assertThat(column("status", id)).isEqualTo("DRAFT");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -767,5 +833,16 @@ class LetterServiceDbTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(expected);
+    }
+
+    /** 다른 세션이 advisory lock을 기다리는 중인지 DB에서 확인한다(시간 대기 대신 실제 경합을 본다). */
+    private void awaitAdvisoryLockWaiter() throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            Long waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity "
+                    + "WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'", Long.class);
+            if (waiting > 0) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("5초 안에 advisory lock을 기다리는 세션이 없다");
     }
 }

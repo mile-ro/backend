@@ -129,6 +129,15 @@ class LetterOpenServiceDbTest {
     }
 
     @Test
+    void 관리자가_휴지통으로_옮긴_편지는_도착해도_열_수_없다() {
+        jdbc.update("UPDATE letters SET deleted = true WHERE letter_id = ?", letterId);
+        when(clock.instant()).thenReturn(OPENS_AT);
+
+        assertCode(() -> service.open(owner.getId(), letterId), LetterErrorCode.LETTER_NOT_FOUND);
+        assertThat(firstOpenedAt()).isNull();
+    }
+
+    @Test
     void 도착_전이면_NOT_YET_ARRIVED이고_기록이_남지_않는다() {
         when(clock.instant()).thenReturn(OPENS_AT.minusSeconds(1));
 

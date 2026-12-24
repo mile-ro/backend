@@ -85,6 +85,11 @@ public class LetterService {
         Instant now = clock.instant();
         if (!now.isBefore(map.getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
 
+        // 같은 세션(사용자)이 한 마일맵에 여러 통 보내지 못하게 한다. 쓰던 초안을 돌려주기 전에 본다:
+        // 이 규칙 전에 「봉인한 편지 + 새 초안」을 만들어 둔 사람이 그 초안으로 두 번째 편지를 보내지 못하게. 봉인 때도 한 번 더 본다
+        if (letters.existsBySenderIdAndMileMapIdAndStatus(userId, map.getId(), LetterStatus.SEALED)) {
+            throw new LetterException(ALREADY_WROTE);
+        }
         var existing = letters.findFirstBySenderIdAndMileMapIdAndStatusOrderByIdDesc(
                 userId, map.getId(), LetterStatus.DRAFT);
         if (existing.isPresent()) {
@@ -180,7 +185,7 @@ public class LetterService {
 
     /**
      * 봉인. 한 트랜잭션에서 편지를 SEALED로 바꾸고 마일맵 주인에게 가는 deliveries 한 줄을 만든다.
-     * 판정 순서는 saveDraft와 같다: 없음(404) → 내 편지 아님(403) → 봉인됨(409) → 닫힘(409) → 빈 칸(400).
+     * 판정 순서는 saveDraft와 같다: 없음(404) → 내 편지 아님(403) → 봉인됨(409) → 닫힘(409) → 빈 칸(400) → 이미 보냄(409).
      */
     @Transactional
     public void seal(Long userId, Long letterId) {
@@ -192,6 +197,12 @@ public class LetterService {
         Instant now = clock.instant();
         if (!now.isBefore(map.getOpensAt())) throw new LetterException(MAILBOX_CLOSED);
         if (!hasContent(letter) || letter.getDepartureSigunguCode() == null) throw new LetterException(MISSING_FIELDS);
+        // 초안은 사람·마일맵당 하나(V6 인덱스)라서, 봉인할 때 이미 보낸 편지가 없으면 두 통이 될 수 없다.
+        // 관리자가 지운 편지를 동시에 되돌리는 경우와 엇갈리지 않게 같은 잠금 안에서 본다
+        letters.lockOneLetter(userId, map.getId());
+        if (letters.existsBySenderIdAndMileMapIdAndStatus(userId, map.getId(), LetterStatus.SEALED)) {
+            throw new LetterException(ALREADY_WROTE);
+        }
 
         letter.sealMailbox(now);
         deliveries.save(Delivery.create(letter, map.getOwner(), map.getHomeSigunguCode(), map.getOpensAt(), now));

@@ -45,6 +45,7 @@ public class LetterOpenService {
     @Transactional
     public Opened open(Long userId, Long letterId) {
         Delivery d = deliveries.findByLetterId(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        if (d.getLetter().isDeleted()) throw new LetterException(LETTER_NOT_FOUND); // 배송 → 편지(to-one)는 @SQLRestriction이 안 걸려서 직접 본다
         if (!d.getRecipient().getId().equals(userId)) throw new LetterException(NOT_RECIPIENT);
         Instant now = clock.instant();
         if (now.isBefore(d.getArrivedAt())) throw new LetterException(NOT_YET_ARRIVED);
