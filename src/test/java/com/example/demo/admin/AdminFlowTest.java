@@ -108,7 +108,7 @@ class AdminFlowTest {
 
     private void post(String uri, Object... vars) {
         assertThat(mvc.post().uri(uri, vars).header("Authorization", AUTH)
-                .header("Host", "milero.kr").header("Origin", "https://milero.kr").exchange()).hasStatus(302);
+                .header("Host", "milero.kr").header("Origin", "https://milero.kr").exchange()).hasStatus(200);
     }
 
     private boolean deleted(Letter l) {
@@ -125,7 +125,8 @@ class AdminFlowTest {
 
         assertThat(mvc.post().uri("/api/admin/maps/{id}/letters/delete-by-nickname", m.getPublicId())
                 .param("nickname", " 산타 ").header("Authorization", AUTH)
-                .header("Host", "milero.kr").header("Origin", "https://milero.kr").exchange()).hasStatus(302);
+                .header("Host", "milero.kr").header("Origin", "https://milero.kr").exchange())
+                .hasStatus(200).bodyText().contains("닉네임 「산타」 편지 1통을 휴지통으로 옮겼습니다"); // 리다이렉트·세션 없이 바로 보인다
 
         // 행과 배송은 그대로, JPA 조회(편집·열람·지도)에서만 빠진다. 다른 마일섬의 같은 닉네임은 그대로
         assertThat(deleted(bad)).isTrue();
@@ -188,15 +189,19 @@ class AdminFlowTest {
     }
 
     @Test
-    void 관리_링크를_새로_만들면_새_링크로만_주인_세션을_받는다() {
+    void 관리_링크를_새로_만들면_새_링크로만_주인_세션을_받는다() throws Exception {
         MileMap m = map(users.save(User.create(null, null, NOW)), OpaqueTokens.hash("old-token"));
         assertThat(recover("old-token")).hasStatus2xxSuccessful();
 
         var result = mvc.post().uri("/api/admin/maps/{id}/manage-link", m.getPublicId()).header("Authorization", AUTH)
                 .header("Host", "milero.kr").header("Origin", "https://milero.kr").exchange();
-        assertThat(result).hasStatus(302);
-        String url = (String) result.getMvcResult().getFlashMap().get("manageUrl");
-        assertThat(url).startsWith("https://milero.kr/m/");
+        // 서버가 2대여도 보이게 세션(flash) 없이 POST 응답 화면에 바로 싣는다
+        assertThat(result).hasStatus(200);
+        assertThat(result.getMvcResult().getRequest().getSession(false)).isNull();
+        var found = java.util.regex.Pattern.compile("<code>(https://milero\\.kr/m/[^<]+)</code>")
+                .matcher(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(found.find()).as("응답 화면에 새 관리 링크").isTrue();
+        String url = found.group(1);
 
         assertThat(recover("old-token")).hasStatus(404); // 예전 링크는 바로 못 쓴다
         assertThat(recover(url.substring("https://milero.kr/m/".length()))).hasStatus2xxSuccessful()

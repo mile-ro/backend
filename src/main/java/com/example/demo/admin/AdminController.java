@@ -11,9 +11,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** 관리자 화면(Thymeleaf). 인증은 AdminAuthInterceptor. */
+/**
+ * 관리자 화면(Thymeleaf). 인증은 AdminAuthInterceptor.
+ * POST는 리다이렉트하지 않고 결과 화면을 바로 그린다. flash는 받은 서버의 메모리 세션에만 남아,
+ * 서버가 2대면 리다이렉트가 다른 서버로 가서 새 관리 링크·안내 문구가 사라진다.
+ */
 @Controller
 @RequestMapping(AdminController.PREFIX)
 @RequiredArgsConstructor
@@ -43,37 +46,34 @@ public class AdminController {
     }
 
     @PostMapping("/maps/{map}/letters/delete-by-nickname")
-    public String trashByNickname(@PathVariable UUID map, @RequestParam String nickname, RedirectAttributes ra) {
+    public String trashByNickname(@PathVariable UUID map, @RequestParam String nickname, Model model) {
         int n = admin.trash(map, null, nickname);
-        ra.addFlashAttribute("message", n == 0
+        return done(map, model, n == 0
                 ? "닉네임 「" + nickname.strip() + "」로 보낸 편지가 없습니다."
                 : "닉네임 「" + nickname.strip() + "」 편지 " + n + "통을 휴지통으로 옮겼습니다. 휴지통에서 되돌릴 수 있습니다.");
-        return back(map, ra);
     }
 
     @PostMapping("/maps/{map}/letters/{letterId}/delete")
-    public String trash(@PathVariable UUID map, @PathVariable long letterId, RedirectAttributes ra) {
+    public String trash(@PathVariable UUID map, @PathVariable long letterId, Model model) {
         int n = admin.trash(map, letterId, null);
-        ra.addFlashAttribute("message", n == 1
+        return done(map, model, n == 1
                 ? "편지 " + letterId + "번을 휴지통으로 옮겼습니다." : "편지 " + letterId + "번은 옮길 수 없습니다.");
-        return back(map, ra);
     }
 
     @PostMapping("/maps/{map}/letters/{letterId}/restore")
-    public String restore(@PathVariable UUID map, @PathVariable long letterId, RedirectAttributes ra) {
+    public String restore(@PathVariable UUID map, @PathVariable long letterId, Model model) {
         int n = admin.restore(map, letterId);
-        ra.addFlashAttribute("message", n == 1 ? "편지 " + letterId + "번을 되돌렸습니다." : "편지 " + letterId + "번은 되돌릴 수 없습니다. 휴지통에 없거나, 그 사람이 지운 뒤 이 마일섬에 새로 쓴 편지가 있습니다(한 사람 한 통).");
-        return back(map, ra);
+        return done(map, model, n == 1 ? "편지 " + letterId + "번을 되돌렸습니다." : "편지 " + letterId + "번은 되돌릴 수 없습니다. 휴지통에 없거나, 그 사람이 지운 뒤 이 마일섬에 새로 쓴 편지가 있습니다(한 사람 한 통).");
     }
 
     @PostMapping("/maps/{map}/manage-link")
-    public String reissueManageLink(@PathVariable UUID map, RedirectAttributes ra) {
-        ra.addFlashAttribute("manageUrl", admin.reissueManageLink(map));
-        return back(map, ra);
+    public String reissueManageLink(@PathVariable UUID map, Model model) {
+        model.addAttribute("manageUrl", admin.reissueManageLink(map));
+        return home(null, map, null, model);
     }
 
-    private static String back(UUID map, RedirectAttributes ra) {
-        ra.addAttribute("map", map);
-        return "redirect:" + PREFIX;
+    private String done(UUID map, Model model, String message) {
+        model.addAttribute("message", message);
+        return home(null, map, null, model);
     }
 }
