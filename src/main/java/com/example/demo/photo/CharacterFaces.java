@@ -37,7 +37,25 @@ public class CharacterFaces {
         return url;
     }
 
-    /** 호출자는 편지 행을 잠근 뒤 편집 권한을 확인한다. */
+    /**
+     * 락 밖에서 부른다. 업로드를 확인하고 S3 복사본(GET → 검증 → PUT)을 만든다. DB는 바꾸지 않는다.
+     * 이미 같은 얼굴이 붙어 있으면 아무것도 하지 않는다. 복사본을 만들었으면 true.
+     */
+    public boolean prepare(Long letterId, String currentStoredKey, String uploadKey) {
+        if (!CharacterFacePng.isUploadKey(letterId, uploadKey)) {
+            throw new PhotoException(INVALID_CHARACTER_FACE_KEY);
+        }
+        String storedKey = CharacterFaceUpload.storedKey(uploadKey);
+        if (storedKey.equals(currentStoredKey)) return false;
+        usableUpload(letterId, uploadKey);
+        storage.storeCharacterFace(uploadKey, storedKey);
+        return true;
+    }
+
+    /**
+     * 호출자는 편지 행을 잠근 뒤 편집 권한을 확인한다. S3 복사는 {@link #prepare}가 락 밖에서 끝냈다.
+     * 그 사이 정리 작업이 업로드 행을 지웠을 수 있어서 락 안에서 행을 다시 읽는다.
+     */
     public void attach(Letter letter, String uploadKey) {
         if (!CharacterFacePng.isUploadKey(letter.getId(), uploadKey)) {
             throw new PhotoException(INVALID_CHARACTER_FACE_KEY);
@@ -45,15 +63,26 @@ public class CharacterFaces {
         String storedKey = CharacterFaceUpload.storedKey(uploadKey);
         if (storedKey.equals(letter.getCharacterFaceKey())) return;
 
-        CharacterFaceUpload upload = uploads.findById(uploadKey)
-                .filter(u -> u.getLetterId().equals(letter.getId()) && !u.isUsed()
-                        && !due(u.getStagingUntil(), clock.instant()))
-                .orElseThrow(() -> new PhotoException(INVALID_CHARACTER_FACE_KEY));
+        CharacterFaceUpload upload = usableUpload(letter.getId(), uploadKey);
 
-        storage.storeCharacterFace(uploadKey, storedKey);
         detach(letter);
         letter.changeCharacterFace(storedKey, clock.instant());
         upload.markUsed();
+    }
+
+    /**
+     * {@link #prepare}로 복사본을 만든 뒤 DB 반영이 실패했을 때 부른다. 업로드 행이 이미 지워졌다면 정리 작업이 이 복사본을
+     * 영영 못 찾으니 지운다. 행이 남아 있으면 만료 정리가 지우므로 건드리지 않는다(같은 얼굴을 쓰는 다른 요청이 있을 수 있다).
+     */
+    public void discardIfUnreachable(String uploadKey) {
+        if (uploads.findById(uploadKey).isEmpty()) storage.delete(CharacterFaceUpload.storedKey(uploadKey));
+    }
+
+    private CharacterFaceUpload usableUpload(Long letterId, String uploadKey) {
+        return uploads.findById(uploadKey)
+                .filter(u -> u.getLetterId().equals(letterId) && !u.isUsed()
+                        && !due(u.getStagingUntil(), clock.instant()))
+                .orElseThrow(() -> new PhotoException(INVALID_CHARACTER_FACE_KEY));
     }
 
     /** 호출자가 잠근 편지에서 연결을 제거하고, 기존 읽기 URL의 만료까지 객체를 보관한다. */

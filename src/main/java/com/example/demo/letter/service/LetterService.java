@@ -131,8 +131,36 @@ public class LetterService {
      * 편지 임시 저장. 본문·사진 위치는 letter_data(암호화)에 병합하고, 봉투와 출발 지역은 평문 칸에 쓴다.
      * 판정 순서: 없는 편지(404) → 내 편지 아님(403) → 봉인됨(409) → 열리는 시각 지남(409 MAILBOX_CLOSED) → 값 검증(400) → 닉네임(400). 검증에 걸리면 아무것도 저장하지 않는다.
      */
-    @Transactional
     public void saveDraft(Long userId, Long letterId, Patch p) {
+        if (p.characterFaceKey() == null) {
+            tx.executeWithoutResult(s -> saveLocked(userId, letterId, p));
+            return;
+        }
+        // 얼굴 첨부는 S3를 읽고 쓰므로 편지 행 락 밖에서 먼저 끝낸다. 락 안에서는 DB만 바꾼다.
+        // 순서가 S3 먼저, DB 나중인 이유: 중간에 실패해도 남는 건 안 쓰는 파일뿐이다(만료 정리가 지운다).
+        String currentFace = tx.execute(s -> {
+            s.setRollbackOnly(); // 싼 검증만 하고 아무것도 저장하지 않는다
+            return precheckFace(userId, letterId, p);
+        });
+        boolean copied = characterFaces.prepare(letterId, currentFace, p.characterFaceKey());
+        try {
+            tx.executeWithoutResult(s -> saveLocked(userId, letterId, p));
+        } catch (RuntimeException e) {
+            if (copied) characterFaces.discardIfUnreachable(p.characterFaceKey());
+            throw e;
+        }
+    }
+
+    /** 락 없이 판정 순서(404 → 403 → 409 → 값 400 → 닉네임 400)만 미리 확인하고 지금 붙은 얼굴 key를 돌려준다. */
+    private String precheckFace(Long userId, Long letterId, Patch p) {
+        Letter letter = letters.findById(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND));
+        letter.requireEditableMailbox(userId, clock.instant());
+        validateValues(letterId, p);
+        if (p.senderNickname() != null) letter.changeNickname(p.senderNickname().strip(), clock.instant()); // 롤백되어 저장되지 않는다
+        return letter.getCharacterFaceKey();
+    }
+
+    private void saveLocked(Long userId, Long letterId, Patch p) {
         Letter letter = letters.findByIdForUpdate(letterId).orElseThrow(() -> new LetterException(LETTER_NOT_FOUND)); // 동시 저장이 서로의 칸을 덮지 않게 줄 세운다
         letter.requireEditableMailbox(userId, clock.instant());
 
@@ -177,6 +205,12 @@ public class LetterService {
     }
 
     private void validate(Long letterId, Patch p) {
+        validateValues(letterId, p);
+        validatePhotoKey(letterId, p.photoKey());
+    }
+
+    /** 외부 호출 없는 값 검증. */
+    private void validateValues(Long letterId, Patch p) {
         if (p.content() != null && p.content().length() > MAX_CONTENT_CHARS) throw new LetterException(CONTENT_TOO_LONG);
         if (p.sigunguCode() != null) {
             try {
@@ -193,7 +227,6 @@ public class LetterService {
             throw new LetterException(INVALID_ENVELOPE);
         }
         validatePhotoLayout(p.photoLayout());
-        validatePhotoKey(letterId, p.photoKey());
     }
 
     /** 사진 key는 이 편지의 사진 폴더 것만 받고(남의 사진 붙이기 차단), 실제로 올라가 있는지 S3에서 확인한다(없으면 404 PHOTO_NOT_UPLOADED). */
