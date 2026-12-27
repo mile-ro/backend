@@ -74,6 +74,7 @@ open http://localhost:8080/api/swagger-ui.html    # Swagger UI (SWAGGER_ENABLED=
 | `KMS_REGION` | | `ap-northeast-2` | KMS 리전 |
 | `MANAGE_LINK_URL_PREFIX` | | `https://milero.kr/m/` | 관리 링크 앞부분. 뒤에 토큰이 붙습니다 |
 | `SHARE_LINK_URL_PREFIX` | | `https://milero.kr/c/` | 공유 링크 앞부분. 뒤에 마일맵 ID가 붙습니다 |
+| `MAP_OPENS_AT` | | (그해 12/25 0시 KST) | 새로 만드는 마일맵의 오픈 시각. 시간대까지 적습니다. 예: `2026-12-29T00:00:00+09:00`. 12월 안에서 이 시각 전까지 만들 수 있고, 이미 만든 마일맵은 바뀌지 않습니다. 모양이 틀리면 앱이 뜨지 않습니다 |
 | `ADMIN_PASSWORD` | | (없음) | 관리자 화면 `/api/admin` 비밀번호(HTTP Basic, 아이디 `admin`). 비워 두면 화면이 꺼집니다(404). git에 올리지 않고 서버 `.env`에만 둡니다 |
 | `SWAGGER_ENABLED` | | `false` | `true`면 Swagger UI와 `/api/docs`를 엽니다. 운영에서는 끕니다 |
 | `SESSION_COOKIE_SECURE` | | `true` | 세션 쿠키 Secure 속성. http로 로컬 확인할 때만 `false` |
